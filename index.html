@@ -43,8 +43,9 @@
     #jump-to-settings { display: inline-flex; align-items: center; gap: 6px; }
     #jump-to-settings:hover { background: #f4f4ed; }
     #jump-to-settings svg { width: 15px; height: 15px; }
-    .calibration { margin: 0 0 14px; padding: 12px; border: 1px solid #d5d4cb; border-radius: 8px; background: #fffefa; font-size: .88rem; }
-    .calibration summary { cursor: pointer; font-weight: 600; }
+    .preview-popover { position: fixed; inset: auto; margin: 0; width: min(340px, calc(100vw - 24px)); padding: 13px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: #fffefa; color: inherit; box-shadow: 0 8px 26px #23291f26; font-size: .88rem; }
+    .preview-popover .setting select { max-width: 72%; }
+    .preview-popover .hint { margin-top: 5px; }
     .ruler-scroll { overflow-x: auto; }
     .ruler { width: calc(50 * var(--pixels-per-mm, 3.77953) * 1px); min-height: 12px; margin: 10px 0 4px; background: repeating-linear-gradient(to right,#354c3c 0 1px,transparent 1px 20%); border: 1px solid #354c3c; border-top: 0; }
     .calibration form { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
@@ -70,6 +71,10 @@
     #print-tools:not([hidden]) { display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 0; overflow: hidden; }
     .control-content { min-height: 0; overflow: auto; padding: 17px 18px; }
     .export-footer { border-top: 1px solid var(--border); padding: 11px 18px 13px; background: #fffefa; }
+    .export-actions { display: flex; align-items: stretch; gap: 7px; }
+    .export-actions button { padding: 8px 7px; font-size: .85rem; }
+    .export-actions #manual-mode { flex: 0 0 auto; white-space: nowrap; }
+    .export-actions .export { flex: 1; min-width: 0; }
     .export-footer p:first-child { margin: 0 0 6px; }
     .export-footer p:empty, .folder-tools p:empty { display: none; }
     .photo-stage { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: max(320px, calc(100dvh - 196px)); background: #242621; color: white; border-radius: 8px; overflow: hidden; }
@@ -93,7 +98,10 @@
     #review-tools .photo-navigation { margin-top: 16px; }
     #review-filename { margin-top: 16px; overflow-wrap: anywhere; }
     #review-priority { margin-top: 7px; }
-    .folder-tools { border-bottom: 1px solid var(--border); padding-bottom: 15px; margin-bottom: 18px; }
+    .folder-tools { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px; }
+    .folder-details { padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; }
+    .folder-details summary { font-size: .86rem; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+    .folder-details[open] summary { margin-bottom: 7px; }
     .folder-tools button, #group-nav button { padding: 6px 10px; font-size: .86rem; }
     .folder-tools .folder-drop { border-style: dashed; text-align: left; }
     .folder-drop small { display: block; color: var(--muted); font-size: .75rem; }
@@ -121,10 +129,12 @@
     li .filename { min-width: 0; flex: 1 1 auto; text-align: left; border: 0; background: transparent; padding-left: 0; white-space: nowrap; font-size: .85rem; }
     .filename span, .filename small { display: block; overflow: hidden; text-overflow: ellipsis; }
     .filename small { color: #854317; font-size: .75rem; }
-    .review { margin-top: 8px; padding: 5px 8px; font-size: .82rem; }
-    .review-bar { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+    .photo-tools, .review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .photo-tools { justify-content: flex-end; }
+    .review-bar[hidden] { display: none; }
+    .review.icon-button { border: 0; background: transparent; padding: 0; min-width: 24px; min-height: 24px; color: var(--muted); }
     .counter { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
-    #mismatch-progress { flex-basis: 100%; margin-top: 3px; }
+    #mismatch-progress:not([hidden]) { display: block; margin: -4px 0 5px; }
     .photo-editor { margin-top: 10px; padding: 10px; background: #f4f4ed; border-radius: 8px; font-size: .86rem; }
     .photo-editor strong { overflow-wrap: anywhere; }
     .photo-editor .editor-header { display: flex; gap: 8px; justify-content: space-between; align-items: start; }
@@ -145,6 +155,9 @@
     .setting select { max-width: 67%; }
     #custom-size { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
     .gap-field { display: flex; gap: 7px; align-items: center; font-size: .9rem; }
+    .gap-setting { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; font-size: .88rem; }
+    .gap-setting select { width: 100%; min-width: 0; }
+    .gap-setting input[type=number] { width: 4.5em; }
     select, input[type=number] { padding: 6px; font: inherit; border: 1px solid var(--border); border-radius: 6px; color: inherit; background: white; }
     input[type=number] { width: 5.2em; padding-left: 9px; }
     .hint, #status { color: var(--muted); font-size: .84rem; }
@@ -183,13 +196,14 @@
         <figcaption id="print-caption">
           <strong>Print preview</strong>
           <div class="preview-actions">
-            <button type="button" id="jump-to-settings" aria-label="Print settings" title="Print settings">
+            <button type="button" id="jump-to-settings" popovertarget="print-size-panel" aria-label="Print settings" title="Change print size">
               <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
                 <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 3v6m6 0v6m-4 0v6"/>
               </svg>
               <span id="print-size-label">10.2 × 13.6 cm · 300 dpi</span>
             </button>
             <button type="button" id="actual-size" aria-pressed="false">Actual size</button>
+            <button type="button" id="print-calibrate" popovertarget="print-calibration" aria-label="Calibrate screen scale" hidden>Calibrate</button>
           </div>
         </figcaption>
         <figcaption id="review-caption" hidden>
@@ -198,10 +212,25 @@
             <span id="review-size-label" hidden></span>
             <span id="review-position"></span>
             <button type="button" id="review-actual-size" aria-pressed="false">Actual size</button>
+            <button type="button" id="review-calibrate" popovertarget="print-calibration" aria-label="Calibrate screen scale" hidden>Calibrate</button>
           </div>
         </figcaption>
-        <div id="calibration-area"><details class="calibration" id="print-calibration" hidden>
-          <summary>Calibrate screen scale</summary>
+        <div class="preview-popover" id="print-size-panel" popover>
+          <div class="setting">
+            <label for="print-size">Print size</label>
+            <select id="print-size">
+              <option value="10.2x13.6">Digital · 10.2 × 13.6 cm</option>
+              <option value="10.2x15.3">Classic · 10.2 × 15.3 cm</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div id="custom-size" hidden>
+            <label class="gap-field">Width <input id="print-width" type="number" min="5" max="40" step="0.1" value="10.2" required> cm</label>
+            <label class="gap-field">Height <input id="print-height" type="number" min="5" max="40" step="0.1" value="13.6" required> cm</label>
+          </div>
+        </div>
+        <div class="preview-popover calibration" id="print-calibration" popover>
+          <strong>Screen calibration</strong>
           <p class="hint" id="scale-status"></p>
           <div class="ruler-scroll"><div class="ruler" role="img" aria-label="50 millimeter calibration line"></div></div>
           <form id="ruler-form">
@@ -212,7 +241,7 @@
             <label>Screen diagonal (inches) <input id="diagonal" type="number" min="5" max="100" step="0.1" required></label>
             <button type="submit">Estimate</button>
           </form>
-        </details></div>
+        </div>
         <div class="sheet-scroll" id="print-preview">
           <div class="sheet">
             <canvas id="sheet" width="1205" height="1606" aria-label="Four-photo print preview"></canvas>
@@ -239,11 +268,12 @@
       <section class="controls" id="print-tools" aria-labelledby="photos-heading">
         <div class="control-content">
         <div class="folder-tools">
+          <details class="folder-details" id="folder-details" open>
+          <summary id="folder-summary">Folder</summary>
           <button class="folder-drop" id="open-folder" type="button" aria-label="Open photo folder">
             Open photo folder
             <small>or drop a folder here</small>
           </button>
-          <button id="manual-mode" type="button" hidden>Single print</button>
           <div class="setting">
             <label for="folder-order">Folder order</label>
             <select id="folder-order" title="Date taken uses the file's modified time when capture metadata is missing">
@@ -253,6 +283,7 @@
           </div>
           <p class="hint" id="folder-loading" hidden role="status"></p>
           <p class="hint" id="folder-info" aria-live="polite"></p>
+          </details>
           <div id="group-nav" hidden>
             <button type="button" id="previous-group" aria-label="Previous group">←</button>
             <select id="group-picker" aria-label="Photo group"></select>
@@ -276,19 +307,21 @@
         </div>
         <div class="photos-bar">
           <h2 id="photos-heading">Photos</h2>
-          <div class="photo-navigation" id="photo-nav" hidden>
-            <button type="button" id="previous-photo">Previous photo</button>
-            <button type="button" id="next-photo">Next photo</button>
+          <div class="photo-tools">
+            <div class="review-bar" id="mismatch-tools" hidden>
+              <span class="counter">Mismatches <span id="mismatch-count">0/0</span></span>
+              <button class="review" id="review-shapes" type="button" aria-describedby="mismatch-count mismatch-progress">Next mismatched photo</button>
+            </div>
+            <div class="photo-navigation" id="photo-nav" hidden>
+              <button type="button" id="previous-photo">Previous photo</button>
+              <button type="button" id="next-photo">Next photo</button>
+            </div>
           </div>
         </div>
-        <button class="upload" id="upload" type="button">Add photos</button>
+        <span class="counter" id="mismatch-progress" hidden></span>
+        <button class="upload" id="upload" type="button" title="Select photos or drop files here">Add photos</button>
         <input id="files" type="file" accept="image/*,.heic,.heif" multiple hidden>
         <input id="folder-files" type="file" webkitdirectory multiple hidden>
-        <div class="review-bar" id="mismatch-tools">
-          <button class="review" id="review-shapes" type="button" aria-describedby="mismatch-count mismatch-progress">Next mismatched photo</button>
-          <span class="counter" id="mismatch-count">0/0</span>
-          <span class="counter" id="mismatch-progress" hidden></span>
-        </div>
         <div class="photo-editor" id="photo-editor" hidden>
           <div class="editor-header">
             <strong id="edited-photo"></strong>
@@ -318,35 +351,23 @@
         </div>
         <ol id="photo-list" aria-label="Photos in reading order"></ol>
         <div class="settings" id="settings">
-          <div class="setting">
-            <label for="print-size">Print size</label>
-            <select id="print-size">
-              <option value="10.2x13.6">Digital · 10.2 × 13.6 cm</option>
-              <option value="10.2x15.3">Classic · 10.2 × 15.3 cm</option>
-              <option value="custom">Custom</option>
-            </select>
-          </div>
-          <div id="custom-size" hidden>
-            <label class="gap-field">Width <input id="print-width" type="number" min="5" max="40" step="0.1" value="10.2" required> cm</label>
-            <label class="gap-field">Height <input id="print-height" type="number" min="5" max="40" step="0.1" value="13.6" required> cm</label>
-          </div>
-          <div class="setting">
-            <label for="border-style">Border style</label>
-            <select id="border-style">
+          <div class="gap-setting">
+            <span>Gap</span>
+            <select id="border-style" aria-label="Border style">
               <option value="frame">Equal frames</option>
               <option value="cross">White cross</option>
             </select>
-          </div>
-          <div class="setting">
-            <label for="gap">Center gap</label>
-            <div class="gap-field"><input id="gap" type="number" min="0" max="30" step="0.1" value="0" required aria-describedby="gap-hint"><span>mm</span></div>
+            <div class="gap-field"><input id="gap" type="number" min="0" max="30" step="0.1" value="0" required aria-label="Center gap" aria-describedby="gap-hint"><span>mm</span></div>
           </div>
           <p class="hint" id="gap-hint">The outside border is half the center gap.</p>
         </div>
         </div>
         <div class="export-footer">
           <p id="packing-note" class="hint" aria-live="polite"></p>
-          <button class="export" id="export" type="button" disabled>Download print JPEG</button>
+          <div class="export-actions">
+            <button id="manual-mode" type="button" hidden>Single print</button>
+            <button class="export" id="export" type="button" disabled>Download print JPEG</button>
+          </div>
           <p id="status" role="status"></p>
         </div>
       </section>
@@ -394,10 +415,12 @@
     const printWidth = document.getElementById('print-width');
     const printHeight = document.getElementById('print-height');
     const borderStyle = document.getElementById('border-style');
-    const settingsControls = document.querySelectorAll('#settings input, #settings select');
+    const settingsControls = [printSize, printWidth, printHeight, borderStyle, gapInput];
     const openFolder = document.getElementById('open-folder');
     const manualMode = document.getElementById('manual-mode');
     const folderInfo = document.getElementById('folder-info');
+    const folderDetails = document.getElementById('folder-details');
+    const folderSummary = document.getElementById('folder-summary');
     const folderLoading = document.getElementById('folder-loading');
     const folderOrder = document.getElementById('folder-order');
     const groupNav = document.getElementById('group-nav');
@@ -414,6 +437,7 @@
     const nextPhoto = document.getElementById('next-photo');
     const photoNav = document.getElementById('photo-nav');
     const reviewButton = document.getElementById('review-shapes');
+    const mismatchTools = document.getElementById('mismatch-tools');
     const mismatchCount = document.getElementById('mismatch-count');
     const mismatchProgress = document.getElementById('mismatch-progress');
     const openReview = document.getElementById('open-review');
@@ -714,7 +738,9 @@
         if (index !== null && draggedPhoto !== null) {
           swapPhotos(draggedPhoto, index);
         } else if (event.dataTransfer.files.length && !directoryItem(event.dataTransfer)) {
-          void importPhotos(Array.from(event.dataTransfer.files), index);
+          event.stopPropagation();
+          const files = Array.from(event.dataTransfer.files);
+          void importPhotos(files, files.length === 1 ? index : null);
         }
       });
     }
@@ -1064,7 +1090,7 @@
         remove.disabled = !photo || busy;
       });
       uploadButton.disabled = busy;
-      uploadButton.hidden = photos.every(Boolean);
+      uploadButton.hidden = !batch && photos.every(Boolean);
       folderOrder.disabled = busy || !folderSupported;
       openFolder.disabled = busy || !folderSupported;
       packingTools.hidden = !batch;
@@ -1091,18 +1117,17 @@
         : !batch && !busy && missingPhotos ? `Add ${missingPhotos} more ${missingPhotos === 1 ? 'photo' : 'photos'} to export.` : '';
       exportButton.disabled = busy || pendingPriorities || (!batch && previewImages.some((image) => !image))
         || !gapInput.validity.valid || (printSize.value === 'custom' && !customDimensionsValid());
+      folderSummary.textContent = batch ? batch.name : 'Folder';
       if (batch) {
         const groupCount = batch.groups.length;
         if (groupPicker.options[groupIndex]) groupPicker.options[groupIndex].textContent = groupLabel(groupIndex);
-        folderInfo.textContent = `${batch.name} · ${groupCount} ${groupCount === 1 ? 'group' : 'groups'}`;
+        folderInfo.textContent = `${groupCount} ${groupCount === 1 ? 'group' : 'groups'}`;
         const otherPartial = batch.groups.filter((group, index) => index !== groupIndex && group.includes(null)).length;
-        if (otherPartial) {
-          folderInfo.textContent += `. ${otherPartial} other ${otherPartial === 1 ? 'group has' : 'groups have'} empty slots that will print white.`;
-        }
         const blank = photos.filter((photo) => !photo).length;
         const unreadable = importing ? 0 : photos.filter((photo, index) => photo && !previewImages[index]).length;
         const notes = [];
         if (blank) notes.push(`${blank} empty ${blank === 1 ? 'slot will' : 'slots will'} print white.`);
+        else if (otherPartial) notes.push(`${otherPartial} other ${otherPartial === 1 ? 'group has' : 'groups have'} empty slots.`);
         if (unreadable) notes.push(`${unreadable} unreadable ${unreadable === 1 ? 'file' : 'files'}. Replace or remove before exporting, or leave white.`);
         groupInfo.textContent = notes.join(' ');
       }
@@ -1183,10 +1208,13 @@
 
     async function importPhotos(files, index) {
       if (!files.length || importing || exporting) return;
+      const appendToBatch = Boolean(batch && index === null);
+      const currentLayout = layoutFor(groupIndex);
       const available = index === null
-        ? photos.flatMap((photo, position) => photo ? [] : [position])
-        : [index];
-      if (!available.length) {
+        ? photos.flatMap((photo, slot) => !photo && (!appendToBatch || currentLayout[slot].units === quarterUnits)
+          ? [{ group: groupIndex, slot }] : [])
+        : [{ group: groupIndex, slot: index }];
+      if (!available.length && !appendToBatch) {
         status.textContent = 'All slots are filled. Select a photo and choose Replace photo.';
         return;
       }
@@ -1197,18 +1225,32 @@
       const declined = [];
       let next = 0;
       let skipped = 0;
+      let firstAddedGroup = null;
+      const initialGroupCount = batch?.groups.length;
       for (const file of files) {
-        if (next === available.length) {
+        if (next === available.length && !appendToBatch) {
           skipped++;
           continue;
         }
         try {
-          const index = available[next];
           const image = await decodePhoto(file);
-          previewImages[index] = makePreview(image);
-          const units = photos[index]?.units ?? layoutFor(groupIndex)[index].units;
-          photos[index] = { file, name: file.name, turns: null, units, shape: dimensionsOf(image) };
-          cachePreview(photos[index], previewImages[index]);
+          const preview = makePreview(image);
+          if (next === available.length) {
+            const group = batch.groups.length;
+            batch.groups.push(Array(4).fill(null));
+            if (batch.layouts) {
+              batch.layouts.push(quarterLayout);
+              batch.sizes.push(batch.sizes[groupIndex]);
+            }
+            for (let slot = 0; slot < 4; slot++) available.push({ group, slot });
+          }
+          const { group, slot } = available[next];
+          const target = batch?.groups[group] ?? photos;
+          const units = target[slot]?.units ?? layoutFor(group)[slot].units;
+          target[slot] = { file, name: file.name, turns: null, units, shape: dimensionsOf(image) };
+          if (group === groupIndex) previewImages[slot] = preview;
+          cachePreview(target[slot], preview);
+          firstAddedGroup ??= group;
           next++;
         } catch {
           declined.push(file.name);
@@ -1219,6 +1261,11 @@
       if (index !== null && next) {
         selectedPhoto = index;
         if (replacing) messages.push(`Replaced photo ${index + 1} with ${photos[index].name}.`);
+      }
+      if (appendToBatch && next) {
+        if (batch.groups.length !== initialGroupCount) updateGroupPicker();
+        if (firstAddedGroup !== groupIndex) await showGroup(firstAddedGroup);
+        messages.push(`Added ${next} ${next === 1 ? 'photo' : 'photos'} to the batch. Pack prints to apply Folder order.`);
       }
       if (declined.length) messages.push('Could not open ' + declined.join(', ') + '.');
       if (skipped) messages.push(`${skipped} extra ${skipped === 1 ? 'file was' : 'files were'} skipped.`);
@@ -1512,6 +1559,7 @@
           return;
         }
         batch = { name, directory, groups: fourUpGroups(await orderPhotos(entries)) };
+        folderDetails.open = false;
         updateGroupPicker();
       } catch (error) {
         if (error.name !== 'AbortError') {
@@ -1558,6 +1606,7 @@
       mismatchCount.title = `${current + 1} of ${matches.length} mismatched photos found`;
       mismatchProgress.hidden = !pending;
       mismatchProgress.textContent = pending ? `Still counting (${analyzed}/${items.length} analyzed)` : '';
+      mismatchTools.hidden = !matches.length && !pending;
       reviewButton.disabled = busy || (!matches.length && !pending);
     }
 
@@ -1882,6 +1931,7 @@
       shownReviewImage = null;
       manualPhotos.splice(0, manualPhotos.length, ...saved.manual);
       batch = saved.batch;
+      folderDetails.open = !batch;
       groupIndex = saved.view.group;
       if (batch) updateGroupPicker();
       else folderInfo.textContent = '';
@@ -2055,17 +2105,12 @@
     setButtonIcon(nextPhoto, 'next', 'Next photo');
     setButtonIcon(reviewPrevious, 'previous', 'Previous');
     setButtonIcon(reviewNext, 'next', 'Next');
+    setButtonIcon(reviewButton, 'next', 'Next mismatched photo');
     canvas.closest('.preview').addEventListener('click', (event) => {
       if (reviewing || importing || exporting || selectedPhoto === null
-        || event.target.closest('.sheet, .preview-actions, .calibration')) return;
+        || event.target.closest('.sheet, .preview-actions, .preview-popover')) return;
       selectedPhoto = null;
       refresh();
-    });
-    document.getElementById('jump-to-settings').addEventListener('click', () => {
-      const settings = document.getElementById('settings');
-      if (matchMedia('(min-width: 701px)').matches) revealControl(settings);
-      else settings.scrollIntoView({ block: 'start' });
-      printSize.focus({ preventScroll: true });
     });
     uploadButton.addEventListener('click', () => choosePhotos(null));
     allowDrop(uploadButton, null);
@@ -2099,7 +2144,7 @@
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       openFolder.classList.remove('drag-over');
-      if (openFolder.disabled || reviewing) return;
+      if (importing || exporting || reviewing) return;
       const onFolderButton = openFolder.contains(event.target);
       const item = directoryItem(event.dataTransfer)
         ?? (onFolderButton ? Array.from(event.dataTransfer.items).find((entry) => entry.kind === 'file') : null);
@@ -2110,6 +2155,8 @@
         void loadFolder(() => readDroppedFolder(entry));
       } else if (onFolderButton) {
         status.textContent = 'Drop one photo folder, or use Open photo folder.';
+      } else if (event.target.closest?.('main') && event.dataTransfer.files.length) {
+        void importPhotos(Array.from(event.dataTransfer.files), null);
       }
     });
     folderOrder.addEventListener('change', () => {
@@ -2118,6 +2165,7 @@
     });
     manualMode.addEventListener('click', () => {
       batch = null;
+      folderDetails.open = true;
       folderInfo.textContent = '';
       void showGroup(0);
     });
@@ -2145,7 +2193,8 @@
       }
       if (importing || exporting
         || event.repeat || event.altKey || event.ctrlKey || event.metaKey
-        || event.target.closest('input, select, textarea, [contenteditable=true]')) return;
+        || event.target.closest('input, select, textarea, [contenteditable=true]')
+        || document.querySelector('.preview-popover:popover-open')) return;
       const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
       if (reviewing && event.key === 'Escape') {
         event.preventDefault();
