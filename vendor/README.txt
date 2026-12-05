@@ -17,3 +17,10 @@ The unmodified exifr.js is the full UMD build from the exifr npm distribution.
 See exifr-LICENSE.txt for the license.
 https://registry.npmjs.org/exifr/-/exifr-7.1.3.tgz
 https://github.com/MikeKovarik/exifr/tree/v7.1.3
+
+fflate 0.8.3
+
+The unmodified fflate.js is the UMD build from the fflate npm distribution.
+See fflate-LICENSE.txt for the license.
+https://registry.npmjs.org/fflate/-/fflate-0.8.3.tgz
+https://github.com/101arrowz/fflate/tree/v0.8.3

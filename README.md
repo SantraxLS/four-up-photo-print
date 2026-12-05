@@ -8,10 +8,10 @@ Make print-ready collage JPEGs from your photos. Start with a simple 2 × 2 layo
 
 ## Get started
 
-Open the browser version in Microsoft Edge or Google Chrome. For offline use, the downloadable version needs no installer, build step, or internet connection.
+Open the browser version in a current desktop browser. For offline use, the downloadable version needs no installer, build step, or internet connection.
 
 1. Download and **extract** the app ZIP. On Windows, right-click the ZIP and choose **Extract All**.
-2. Open **index.html** in Microsoft Edge or Google Chrome. Keep the extracted files together.
+2. Open **index.html** in Chrome, Edge, Firefox, or Safari. Keep the extracted files together.
 3. Use **Add photos** for one print, or drag a folder from File Explorer onto the app for a batch. You can also choose **Open photo folder**.
 
 If you're browsing the source on GitHub, **Code → Download ZIP** also works. Extract it and open **index.html** inside the extracted folder.
@@ -37,12 +37,12 @@ Use **Actual size** in the preview to estimate how big the print will look. For 
 2. Browse the initial groups and edit any photo. **Next mismatched photo** jumps to photos with extra white space in their slot. Empty spots in incomplete groups print white.
 3. For mixed sizes, open **Review priorities**. Press **1** for full, **2** for half, **3** for quarter, or **4** for eighth to assign a priority and advance. Quarter is the default.
 4. Choose **Pack prints**. The app fits the assigned sizes onto sheets and chooses Digital or Classic for each print. Turn on **Separate mismatches** to keep photos that still need extra white space on separate prints and fit them whole.
-5. Choose **Export all groups to folder** and allow write access if your browser asks. The app saves the JPEGs in a new **Grouped photos** subfolder and keeps your originals intact.
+5. In Chrome or Edge, choose **Export all groups to folder** and allow write access if prompted. In Firefox or Safari, choose **Download all groups as ZIP** and extract it. Both export methods put the same JPEGs in a **Grouped photos** folder and keep your originals intact.
 
 ## Photos and browser support
 
 - Supports common image formats, including JPEG, PNG, WebP, and iPhone HEIC/HEIF.
-- Use desktop Edge or Chrome for folder access and export. If dragging a folder is unavailable, try **Open photo folder**.
+- Folder selection and batch export work in current desktop Chrome, Edge, Firefox, and Safari. If dragging a folder is unavailable, use **Open photo folder**. Direct saving to the original folder depends on browser support.
 - Photos are processed on your device. The app reads the selected files and writes the JPEGs you export.
 - For a photo lab, select the same Digital or Classic size as the export. For home printing, use actual size or 100% scale.
 

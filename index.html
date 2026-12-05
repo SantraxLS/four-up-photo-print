@@ -236,6 +236,7 @@
         </div>
         <button class="upload" id="upload" type="button">Add photos</button>
         <input id="files" type="file" accept="image/*,.heic,.heif" multiple hidden>
+        <input id="folder-files" type="file" webkitdirectory multiple hidden>
         <div id="print-mismatch">
           <div class="review-bar" id="mismatch-tools">
             <button class="review" id="review-shapes" type="button" aria-describedby="mismatch-count mismatch-progress">Next mismatched photo</button>
@@ -320,6 +321,7 @@
     </div>
   </main>
   <script src="vendor/exifr.js"></script>
+  <script src="vendor/fflate.js"></script>
   <script src="photo-metadata.js"></script>
   <script src="print-layout.js"></script>
   <script>
@@ -334,6 +336,7 @@
     const controlContent = document.querySelector('#print-tools .control-content');
     const gapInput = document.getElementById('gap');
     const fileInput = document.getElementById('files');
+    const folderInput = document.getElementById('folder-files');
     const uploadButton = document.getElementById('upload');
     const exportButton = document.getElementById('export');
     const status = document.getElementById('status');
@@ -385,7 +388,8 @@
     const customOption = printSize.querySelector('[value=custom]');
     const mismatchThreshold = 0.03;
     const manualPhotos = Array(4).fill(null);
-    const folderSupported = typeof window.showDirectoryPicker === 'function';
+    const nativeFolderAccess = typeof window.showDirectoryPicker === 'function';
+    const folderSupported = nativeFolderAccess || 'webkitdirectory' in folderInput;
     const photoExtension = /\.(avif|bmp|gif|heic|heif|ico|jfif|jpe?g|jxl|png|svg|tiff?|webp)$/i;
     const filenameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const previewCache = new Map();
@@ -759,7 +763,9 @@
       nextGroup.disabled = busy || !batch || groupIndex + 1 >= batch.groups.length;
       groupPicker.value = groupIndex;
       for (const control of settingsControls) control.disabled = exporting;
-      exportButton.textContent = batch ? 'Export all groups to folder' : 'Download print JPEG';
+      exportButton.textContent = batch
+        ? (batch.directory ? 'Export all groups to folder' : 'Download all groups as ZIP')
+        : 'Download print JPEG';
       const pendingPriorities = batch?.groups.some((group, groupNumber) =>
         group.some((photo, index) => photo && (photo.units ?? quarterUnits) !== layoutFor(groupNumber)[index].units));
       const missingPhotos = previewImages.filter((image) => !image).length;
@@ -770,7 +776,7 @@
       if (batch) {
         const groupCount = batch.groups.length;
         if (groupPicker.options[groupIndex]) groupPicker.options[groupIndex].textContent = groupLabel(groupIndex);
-        folderInfo.textContent = `${batch.directory.name} · ${groupCount} ${groupCount === 1 ? 'group' : 'groups'}`;
+        folderInfo.textContent = `${batch.name} · ${groupCount} ${groupCount === 1 ? 'group' : 'groups'}`;
         const otherPartial = batch.groups.filter((group, index) => index !== groupIndex && group.includes(null)).length;
         if (otherPartial) {
           folderInfo.textContent += `. ${otherPartial} other ${otherPartial === 1 ? 'group has' : 'groups have'} empty slots that will print white.`;
@@ -842,8 +848,11 @@
       const source = URL.createObjectURL(file);
       try {
         const image = new Image();
-        image.src = source;
-        await image.decode();
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = () => reject(new Error('Could not open image'));
+          image.src = source;
+        });
         return image;
       } catch (error) {
         if (!isHeif(file)) throw error;
@@ -1123,32 +1132,70 @@
       await showGroup(0);
     }
 
-    async function loadFolder(getDirectory) {
+    async function readNativeFolder(getDirectory) {
+      const directory = await getDirectory();
+      if (directory?.kind !== 'directory') return null;
+      const entries = [];
+      for await (const entry of directory.values()) {
+        if (entry.kind === 'file' && photoExtension.test(entry.name)) {
+          entries.push({ handle: entry, name: entry.name, turns: null });
+        }
+      }
+      return { name: directory.name, directory, entries };
+    }
+
+    function folderFromFiles(name, files) {
+      return {
+        name,
+        directory: null,
+        entries: files.filter((file) => photoExtension.test(file.name))
+          .map((file) => ({ file, name: file.name, turns: null }))
+      };
+    }
+
+    function readPickedFolder(files) {
+      const relative = files.find((file) => file.webkitRelativePath)?.webkitRelativePath;
+      const name = relative?.split('/')[0] || 'Photo folder';
+      const directFiles = relative ? files.filter((file) => file.webkitRelativePath.split('/').length === 2) : files;
+      return folderFromFiles(name, directFiles);
+    }
+
+    async function readDroppedFolder(directory) {
+      const reader = directory.createReader();
+      const files = [];
+      while (true) {
+        const entries = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!entries.length) return folderFromFiles(directory.name, files);
+        const photos = entries.filter((entry) => entry.isFile && photoExtension.test(entry.name));
+        for (const entry of photos) {
+          files.push(await new Promise((resolve, reject) => entry.file(resolve, reject)));
+        }
+      }
+    }
+
+    async function loadFolder(readFolder) {
       if (importing || exporting || reviewing) return;
       importing = true;
       refresh();
       try {
-        const directory = await getDirectory();
-        if (directory?.kind !== 'directory') {
+        status.textContent = 'Finding photos…';
+        const folder = await readFolder();
+        if (!folder) {
           status.textContent = 'Drop one photo folder, or use Open photo folder.';
           return;
         }
-        status.textContent = 'Finding photos…';
-        const entries = [];
-        for await (const entry of directory.values()) {
-          if (entry.kind === 'file' && photoExtension.test(entry.name)) {
-            entries.push({ handle: entry, name: entry.name, turns: null });
-          }
-        }
+        const { name, directory, entries } = folder;
         if (!entries.length) {
-          status.textContent = 'No image files found in ' + directory.name + '.';
+          status.textContent = 'No image files found in ' + name + '.';
           return;
         }
-        batch = { directory, groups: fourUpGroups(await orderPhotos(entries)) };
+        batch = { name, directory, groups: fourUpGroups(await orderPhotos(entries)) };
         updateGroupPicker();
       } catch (error) {
         if (error.name !== 'AbortError') {
-          status.textContent = 'Could not open the folder. Choose a folder you can read and write.';
+          status.textContent = 'Could not read the folder. Try opening the folder again.';
+        } else {
+          status.textContent = '';
         }
         return;
       } finally {
@@ -1428,6 +1475,17 @@
       return unreadable;
     }
 
+    function downloadBlob(blob, filename) {
+      const source = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = source;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(source), 30_000);
+    }
+
     async function downloadPrint() {
       const sheet = document.createElement('canvas');
       Object.assign(sheet, pixelSize(size));
@@ -1436,12 +1494,7 @@
         status.textContent = 'Could not reopen ' + unreadable.join(', ') + '. Replace the photo and try again.';
         return;
       }
-      const source = URL.createObjectURL(await encodePrint(sheet));
-      const link = document.createElement('a');
-      link.href = source;
-      link.download = `four-photos-${size.width}x${size.height}cm.jpg`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(source), 30_000);
+      downloadBlob(await encodePrint(sheet), `four-photos-${size.width}x${size.height}cm.jpg`);
       status.textContent = 'Print JPEG ready.';
     }
 
@@ -1475,12 +1528,24 @@
       let saved = 0;
       let output;
       try {
-        if (directory.requestPermission && await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') {
-          status.textContent = 'Allow write access to this folder to save the prints.';
+        if (directory) {
+          if (directory.requestPermission && await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+            status.textContent = 'Allow write access to this folder to save the prints.';
+            return;
+          }
+          status.textContent = 'Creating output folder…';
+          output = await createOutputFolder(directory);
+        }
+        const parts = [];
+        const zip = output ? null : new fflate.Zip((error, chunk) => {
+          if (error) throw error;
+          parts.push(new Blob([chunk]));
+        });
+        if (zip && groups.length >= 0xffff) {
+          status.textContent = 'Too many prints for one ZIP. Export smaller batches.';
           return;
         }
-        status.textContent = 'Creating output folder…';
-        output = await createOutputFolder(directory);
+        let archiveBytes = 22;
         for (const [index, group] of groups.entries()) {
           status.textContent = `Exporting group ${index + 1} of ${groups.length}…`;
           const format = sizes?.[index];
@@ -1490,18 +1555,44 @@
           unreadable.push(...await renderPrint(sheet, group, cells(sheet, layoutFor(index))));
           const number = String(index + 1).padStart(Math.max(2, String(groups.length).length), '0');
           const suffix = format ? '-' + format.label.toLowerCase() : '';
-          await savePrint(output, `group-${number}${suffix}.jpg`, await encodePrint(sheet));
+          const name = `group-${number}${suffix}.jpg`;
+          const jpeg = await encodePrint(sheet);
+          if (zip) {
+            const path = 'Grouped photos/' + name;
+            // Count the ZIP32 headers and descriptor as well as the JPEG data.
+            archiveBytes += 92 + 2 * path.length + jpeg.size;
+            if (archiveBytes >= 0xffffffff) {
+              status.textContent = 'The ZIP would exceed 4 GB. Export smaller batches.';
+              return;
+            }
+            const entry = new fflate.ZipPassThrough(path);
+            zip.add(entry);
+            entry.push(new Uint8Array(await jpeg.arrayBuffer()), true);
+          } else {
+            await savePrint(output, name, jpeg);
+          }
           saved++;
         }
-        status.textContent = `Saved ${saved} ${saved === 1 ? 'print' : 'prints'} in ${directory.name} / ${output.name}.`;
+        const count = `${saved} ${saved === 1 ? 'print' : 'prints'}`;
+        if (zip) {
+          zip.end();
+          downloadBlob(new Blob(parts, { type: 'application/zip' }), 'grouped-photos.zip');
+          status.textContent = `ZIP ready with ${count}. Extract it to get the Grouped photos folder.`;
+        } else {
+          status.textContent = `Saved ${count} in ${batch.name} / ${output.name}.`;
+        }
         if (unreadable.length) {
           const listed = unreadable.slice(0, 5).join(', ');
           const extra = unreadable.length > 5 ? ` and ${unreadable.length - 5} more` : '';
           status.textContent += ` Unreadable photos left white: ${listed}${extra}.`;
         }
       } catch {
-        const location = output ? ` in ${directory.name} / ${output.name}` : '';
-        status.textContent = `Export stopped. Saved ${saved} of ${groups.length} prints${location}. Check folder access and free space, then try again.`;
+        if (directory) {
+          const location = output ? ` in ${batch.name} / ${output.name}` : '';
+          status.textContent = `Export stopped. Saved ${saved} of ${groups.length} prints${location}. Check folder access and free space, then try again.`;
+        } else {
+          status.textContent = 'Could not create the ZIP. Try exporting again.';
+        }
       }
     }
 
@@ -1524,7 +1615,18 @@
       fileInput.value = '';
       void importPhotos(files, activeSlot);
     });
-    openFolder.addEventListener('click', () => void loadFolder(() => window.showDirectoryPicker({ mode: 'readwrite' })));
+    openFolder.addEventListener('click', () => {
+      if (nativeFolderAccess) {
+        void loadFolder(() => readNativeFolder(() => window.showDirectoryPicker({ mode: 'readwrite' })));
+      } else {
+        folderInput.click();
+      }
+    });
+    folderInput.addEventListener('change', () => {
+      const files = Array.from(folderInput.files);
+      folderInput.value = '';
+      if (files.length) void loadFolder(() => readPickedFolder(files));
+    });
     openFolder.addEventListener('dragover', (event) => {
       if (!openFolder.disabled && event.dataTransfer.types.includes('Files')) openFolder.classList.add('drag-over');
     });
@@ -1542,10 +1644,13 @@
       const onFolderButton = openFolder.contains(event.target);
       const item = directoryItem(event.dataTransfer)
         ?? (onFolderButton ? Array.from(event.dataTransfer.items).find((entry) => entry.kind === 'file') : null);
-      if (item?.getAsFileSystemHandle) {
-        void loadFolder(() => item.getAsFileSystemHandle());
-      } else if (item || onFolderButton) {
-        status.textContent = 'Use Open photo folder to choose this folder.';
+      const entry = item?.webkitGetAsEntry?.();
+      if (nativeFolderAccess && item?.getAsFileSystemHandle) {
+        void loadFolder(() => readNativeFolder(() => item.getAsFileSystemHandle()));
+      } else if (entry?.isDirectory) {
+        void loadFolder(() => readDroppedFolder(entry));
+      } else if (onFolderButton) {
+        status.textContent = 'Drop one photo folder, or use Open photo folder.';
       }
     });
     folderOrder.addEventListener('change', () => void reorderFolder());
@@ -1633,7 +1738,7 @@
         refresh();
       }
     });
-    if (!folderSupported) folderInfo.textContent = 'Open this file in Microsoft Edge or Chrome for folder export.';
+    if (!folderSupported) folderInfo.textContent = 'This browser supports individual photos. Try a current desktop browser for folders.';
     updateSettings();
   </script>
   <script src="preview-scale.js"></script>
