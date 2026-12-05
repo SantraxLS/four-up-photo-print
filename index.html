@@ -73,6 +73,11 @@
     .review-slot[data-filled] { border: 0; }
     .review-drop-over { outline: 2px solid #34764a; outline-offset: -2px; background: rgb(71 114 77 / 15%); }
     .review-slot span { padding: 2px 6px; background: #fffefa; border-radius: 4px; pointer-events: none; }
+    .review-resize-bar { display: grid; place-items: center; min-height: 38px; padding-bottom: 6px; color: var(--muted); font-size: .82rem; }
+    .review-resize-bar[hidden] { display: none; }
+    #review-full-target { padding: 4px 15px; border: 1px dashed #516753; border-radius: 6px; background: #fffefa; color: #263d2a; font-weight: 600; }
+    .review-fraction-targets .review-slot { background: rgb(255 254 250 / 78%); border-color: #667565; color: #263d2a; }
+    #review-full-target.review-drop-over, .review-fraction-targets .review-slot.review-drop-over { background: #dce8d8; }
     #review-tools h2 { margin: 0; }
     #review-tools button { padding: 6px 10px; }
     #review-tools .priority-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 16px 0 8px; }
@@ -204,9 +209,14 @@
           <p id="review-empty"></p>
         </div>
         <div class="sheet-scroll" id="review-print-preview" data-actual-size hidden>
+          <div class="review-resize-bar" id="review-resize-bar" hidden>
+            <span id="review-resize-hint">Drag the photo to resize without advancing.</span>
+            <div id="review-full-target" hidden>Drop for full page</div>
+          </div>
           <div class="sheet">
             <canvas id="review-sheet" aria-label="Actual-size priority print preview"></canvas>
             <div class="slots" id="review-slots"></div>
+            <div class="slots review-fraction-targets" id="review-fraction-targets" hidden></div>
           </div>
         </div>
       </figure>
@@ -395,6 +405,10 @@
     const reviewPrint = document.getElementById('review-print-preview');
     const reviewSheet = document.getElementById('review-sheet');
     const reviewContext = reviewSheet.getContext('2d', { alpha: false });
+    const reviewResizeBar = document.getElementById('review-resize-bar');
+    const reviewResizeHint = document.getElementById('review-resize-hint');
+    const reviewFullTarget = document.getElementById('review-full-target');
+    const reviewFractionTargets = document.getElementById('review-fraction-targets');
     const reviewActualSize = document.getElementById('review-actual-size');
     const reviewPriorityControls = document.getElementById('review-priority-buttons');
     const reviewFractionLayout = makeSlotLayout([4, 2, 1, 1]);
@@ -463,6 +477,22 @@
     const priorityButtons = makePriorityButtons(document.getElementById('priority-buttons'));
     const largePriorityButtons = makePriorityButtons(reviewPriorityControls);
 
+    function updateReviewDropTargets() {
+      const draggingOnSheet = Boolean(reviewDragPhoto) && !reviewPrint.hidden;
+      const fromFullPage = (reviewDragPhoto?.units ?? quarterUnits) === 8;
+      reviewFractionTargets.hidden = !draggingOnSheet || !fromFullPage;
+      reviewFullTarget.hidden = !draggingOnSheet || fromFullPage;
+      reviewResizeHint.hidden = draggingOnSheet && !fromFullPage;
+      reviewResizeHint.textContent = draggingOnSheet
+        ? 'Drop on a slot to resize.' : 'Drag the photo to resize without advancing.';
+    }
+
+    function clearReviewDrag() {
+      reviewDragPhoto = null;
+      updateReviewDropTargets();
+      document.querySelectorAll('.review-drop-over').forEach((target) => target.classList.remove('review-drop-over'));
+    }
+
     function allowReviewDrag(element) {
       element.addEventListener('dragstart', (event) => {
         const photo = photos[selectedPhoto];
@@ -473,11 +503,10 @@
         reviewDragPhoto = photo;
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('application/x-four-up-priority-review', photo.name);
+        // Let the browser capture the drag source before the guide covers it.
+        requestAnimationFrame(updateReviewDropTargets);
       });
-      element.addEventListener('dragend', () => {
-        reviewDragPhoto = null;
-        document.querySelectorAll('.review-drop-over').forEach((target) => target.classList.remove('review-drop-over'));
-      });
+      element.addEventListener('dragend', clearReviewDrag);
     }
 
     function allowPriorityDrop(element, getUnits, slotIndex = null) {
@@ -493,8 +522,8 @@
         if (!reviewDragPhoto || reviewDragPhoto !== photos[selectedPhoto]) return;
         event.preventDefault();
         reviewDragPhoto.units = getUnits();
-        reviewDragPhoto = null;
         reviewSlotIndex = slotIndex;
+        clearReviewDrag();
         refresh();
       });
     }
@@ -503,17 +532,23 @@
     largePriorityButtons.forEach((button, index) => {
       allowPriorityDrop(button, () => priorityTiers[index].units);
     });
+    allowPriorityDrop(reviewFullTarget, () => 8);
 
-    const reviewSlots = reviewFractionLayout.map((_, index) => {
-      const target = document.createElement('div');
-      target.className = 'review-slot';
-      const label = document.createElement('span');
-      target.append(label);
-      document.getElementById('review-slots').append(target);
-      allowReviewDrag(target);
-      allowPriorityDrop(target, () => Number(target.dataset.units), index);
-      return { target, label };
-    });
+    function makeReviewSlots(container, draggable) {
+      return reviewFractionLayout.map((slot, index) => {
+        const target = document.createElement('div');
+        target.className = 'review-slot';
+        const label = document.createElement('span');
+        target.append(label);
+        container.append(target);
+        if (draggable) allowReviewDrag(target);
+        allowPriorityDrop(target, () => draggable ? Number(target.dataset.units) : slot.units, index);
+        return { target, label };
+      });
+    }
+
+    const reviewSlots = makeReviewSlots(document.getElementById('review-slots'), true);
+    const fractionalDropSlots = makeReviewSlots(reviewFractionTargets, false);
 
     function setButtonIcon(button, icon, label) {
       button.classList.add('icon-button');
@@ -764,6 +799,15 @@
         label.textContent = priorityTiers.find((tier) => tier.units === layout[index].units).label;
         positionSlot(target, pixelLayout[index], reviewSheet);
       });
+      if (units === 8) {
+        const fractionalCells = cells(reviewSheet, reviewFractionLayout);
+        fractionalDropSlots.forEach(({ target, label }, index) => {
+          const units = reviewFractionLayout[index].units;
+          target.dataset.units = units;
+          label.textContent = priorityTiers.find((tier) => tier.units === units).label;
+          positionSlot(target, fractionalCells[index], reviewSheet);
+        });
+      }
       drawPhoto(reviewContext, pixelLayout[chosen], photo, image);
     }
 
@@ -802,7 +846,8 @@
       document.getElementById('review-filename').textContent = photo?.name ?? '';
       document.getElementById('review-priority').textContent = batch && photo ? 'Priority · ' + priority.label : '';
       reviewPriorityControls.hidden = !batch;
-      document.getElementById('review-instructions').hidden = !batch;
+      const instructions = document.getElementById('review-instructions');
+      instructions.hidden = !batch;
       setPriorityButtons(largePriorityButtons, photo, busy || !image || !batch);
       closeReview.disabled = busy;
       reviewPrevious.disabled = busy || !neighboringPhoto(-1, items);
@@ -812,8 +857,13 @@
       reviewEmpty.hidden = Boolean(image);
       reviewEmpty.textContent = busy ? 'Loading photo…' : 'Could not open this photo.';
       const showPrint = reviewAtSize && Boolean(image);
+      instructions.textContent = showPrint
+        ? 'Press 1–4 or click a size to assign and advance.'
+        : 'Press 1–4 or click a size to assign and advance. Drag to a size to stay on this photo.';
       photoStage.hidden = showPrint;
       reviewPrint.hidden = !showPrint;
+      reviewResizeBar.hidden = !batch;
+      updateReviewDropTargets();
       const format = batch?.sizes?.[groupIndex] ?? size;
       const sizeLabel = document.getElementById('review-size-label');
       sizeLabel.hidden = !showPrint;
@@ -1432,7 +1482,7 @@
       }
       selectedPhoto = item.index;
       reviewSlotIndex = null;
-      reviewDragPhoto = null;
+      clearReviewDrag();
       reviewNote.textContent = '';
       if (!previewImages[selectedPhoto]) {
         importing = true;
@@ -1454,6 +1504,7 @@
     }
 
     function showReviewMode(enabled) {
+      clearReviewDrag();
       reviewing = enabled;
       for (const element of printOnly) element.hidden = enabled;
       for (const element of reviewOnly) element.hidden = !enabled;
@@ -1817,6 +1868,10 @@
     previousPhoto.addEventListener('click', () => void stepPhoto(-1));
     nextPhoto.addEventListener('click', () => void stepPhoto(1));
     document.addEventListener('keydown', (event) => {
+      if (reviewDragPhoto) {
+        if (event.key === 'Escape') clearReviewDrag();
+        return;
+      }
       if (importing || exporting
         || event.repeat || event.altKey || event.ctrlKey || event.metaKey
         || event.target.closest('input, select, textarea, [contenteditable=true]')) return;
