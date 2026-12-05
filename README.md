@@ -1,0 +1,51 @@
+# Four-up Photo Print
+
+Make print-ready collage JPEGs from your photos. Start with a simple 2 × 2 layout, or give each photo a full, half, quarter, or eighth of a sheet. The app can pack mixed sizes together and choose the better fit between Digital and Classic.
+
+[Open the app](https://santraxls.github.io/four-up-photo-print/) · [Download the offline ZIP](https://github.com/SantraxLS/four-up-photo-print/releases/latest/download/four-up-photo-print.zip)
+
+![Four-up Photo Print showing a selected photo and the group controls](docs/preview.png)
+
+## Get started
+
+Open the browser version in Microsoft Edge or Google Chrome. For offline use, the downloadable version needs no installer, build step, or internet connection.
+
+1. Download and **extract** the app ZIP. On Windows, right-click the ZIP and choose **Extract All**.
+2. Open **index.html** in Microsoft Edge or Google Chrome. Keep the extracted files together.
+3. Use **Add photos** for one print, or drag a folder from File Explorer onto the app for a batch. You can also choose **Open photo folder**.
+
+If you're browsing the source on GitHub, **Code → Download ZIP** also works. Extract it and open **index.html** inside the extracted folder.
+
+## Make a single print
+
+1. Add four photos. Drag them between slots to rearrange them.
+2. Choose a print size and border style. **Equal frames** puts half the center gap at the outside edges, so a cut down the center divides the gap evenly. **White cross** puts the gap only between photos.
+3. Select a photo to rotate it, replace it, or change its fit. **Fit whole photo** keeps the entire image. **Fill and crop** fills the slot and gives you a slider to position the crop.
+4. Choose **Download print JPEG**. The app exports at **300 dpi**.
+
+| Print size | Dimensions |
+|---|---|
+| Digital, the default | 10.2 × 13.6 cm |
+| Classic | 10.2 × 15.3 cm |
+| Custom | Enter the width and height in centimeters |
+
+Use **Actual size** in the preview to estimate how big the print will look. For a closer match, open **Calibrate screen scale** and measure the on-screen line with a ruler.
+
+## Process a folder
+
+1. **Drop one photo folder** onto the app or open it with the folder picker. Photos in that folder are sorted by capture date by default. Choose **Filename** to sort by name. When capture metadata is missing, the app uses the file's modified time.
+2. Browse the initial groups and edit any photo. **Next mismatched photo** jumps to photos with extra white space in their slot. Empty spots in incomplete groups print white.
+3. For mixed sizes, open **Review priorities**. Press **1** for full, **2** for half, **3** for quarter, or **4** for eighth to assign a priority and advance. Quarter is the default.
+4. Choose **Pack prints**. The app fits the assigned sizes onto sheets and chooses Digital or Classic for each print. Turn on **Separate mismatches** to keep photos that still need extra white space on separate prints and fit them whole.
+5. Choose **Export all groups to folder** and allow write access if your browser asks. The app saves the JPEGs in a new **Grouped photos** subfolder and keeps your originals intact.
+
+## Photos and browser support
+
+- Supports common image formats, including JPEG, PNG, WebP, and iPhone HEIC/HEIF.
+- Use desktop Edge or Chrome for folder access and export. If dragging a folder is unavailable, try **Open photo folder**.
+- Photos are processed on your device. The app reads the selected files and writes the JPEGs you export.
+- For a photo lab, select the same Digital or Classic size as the export. For home printing, use actual size or 100% scale.
+
+## Project files
+
+Open `index.html` to run the app locally. `print-layout.js` handles layout and packing, `photo-metadata.js` reads capture dates, and `preview-scale.js` handles screen calibration. The offline dependencies and their notices are in [vendor](vendor/README.txt).

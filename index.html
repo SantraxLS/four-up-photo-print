@@ -1,0 +1,1641 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Four-up Photo Print</title>
+  <style>
+    :root {
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #24251f;
+      background: #f7f6f1;
+      --accent: #354c3c;
+      --border: #deddd3;
+      --muted: #56584f;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { padding: 24px clamp(16px, 2.2vw, 36px); }
+    header { margin-bottom: 20px; }
+    h1 { margin: 0; font: 500 clamp(2rem, 3.4vw, 3rem)/1.1 Georgia, serif; }
+    h2 { margin: 0 0 14px; font-size: 1.05rem; }
+    p { margin: 0; }
+    header p { margin-top: 7px; color: var(--muted); }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(315px, 28vw, 420px); gap: 18px; align-items: start; }
+    .preview, .controls { border: 1px solid var(--border); border-radius: 16px; }
+    .preview { margin: 0; background: #eae9e1; padding: 24px; }
+    .preview figcaption { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 18px; font-size: .88rem; }
+    .preview figcaption[hidden] { display: none; }
+    .preview figcaption span { color: var(--muted); }
+    .preview .hint { margin-top: 14px; }
+    .sheet { position: relative; width: min(100%, calc(max(300px, 100dvh - 235px) * var(--sheet-ratio, .75))); margin: auto; background: white; box-shadow: 0 3px 16px #22251c26; }
+    .sheet-scroll[data-actual-size] { overflow: auto; max-height: max(300px, calc(100dvh - 210px)); padding: 8px; }
+    .sheet-scroll[data-actual-size] .sheet { width: calc(var(--print-width-mm) * var(--pixels-per-mm, 3.77953) * 1px); }
+    .sheet-scroll[data-actual-size] canvas { aspect-ratio: var(--sheet-ratio, .75); }
+    .preview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .preview-actions button { padding: 4px 8px; font-size: .82rem; }
+    .preview-actions button[aria-pressed=true] { border-color: var(--accent); background: #e4ecdf; }
+    #jump-to-settings { display: inline-flex; align-items: center; gap: 6px; }
+    #jump-to-settings:hover { background: #f4f4ed; }
+    #jump-to-settings svg { width: 15px; height: 15px; }
+    .calibration { margin: 0 0 14px; padding: 12px; border: 1px solid #d5d4cb; border-radius: 8px; background: #fffefa; font-size: .88rem; }
+    .calibration summary { cursor: pointer; font-weight: 600; }
+    .ruler-scroll { overflow-x: auto; }
+    .ruler { width: calc(50 * var(--pixels-per-mm, 3.77953) * 1px); min-height: 12px; margin: 10px 0 4px; background: repeating-linear-gradient(to right,#354c3c 0 1px,transparent 1px 20%); border: 1px solid #354c3c; border-top: 0; }
+    .calibration form { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .calibration form label { display: grid; gap: 3px; }
+    .calibration form button { padding: 6px 9px; }
+    canvas { display: block; width: 100%; height: auto; }
+    .slots { position: absolute; inset: 0; }
+    .slot { position: absolute; border: 0; border-radius: 0; background: transparent; padding: 0; }
+    .slot span { display: grid; place-content: center; gap: 2px; height: 100%; border: 1px dashed #b3b7aa; background: #f6f7f2; color: var(--accent); font-size: .86rem; }
+    .slot span[hidden] { display: none; }
+    .slot span b { font-size: 1.4rem; font-weight: 400; }
+    .slot:hover span, .slot.drag-over span { background: #e8eee5; }
+    .slot.drag-over { outline: 3px solid var(--accent); outline-offset: -3px; }
+    .slot[draggable=true] { cursor: grab; }
+    .slots.has-selection .slot[data-photo]:not([aria-pressed=true]) { background: rgb(20 24 20 / 30%); }
+    .slot[aria-pressed=true] { background: transparent; box-shadow: inset 0 0 0 2px white, inset 0 0 0 4px #34764a; }
+    .slot[hidden], li[hidden] { display: none; }
+    .controls { padding: 20px; background: #fffefa; max-height: max(360px, calc(100dvh - 135px)); overflow: auto; }
+    #print-tools:not([hidden]) { display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 0; overflow: hidden; }
+    .control-content { min-height: 0; overflow: auto; padding: 17px 18px; }
+    .export-footer { border-top: 1px solid var(--border); padding: 11px 18px 13px; background: #fffefa; }
+    .export-footer p:first-child { margin: 0 0 6px; }
+    .export-footer p:empty, .folder-tools p:empty { display: none; }
+    .photo-stage { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: max(320px, calc(100dvh - 196px)); background: #242621; color: white; border-radius: 8px; overflow: hidden; }
+    .photo-stage[hidden], .photo-stage canvas[hidden] { display: none; }
+    .photo-stage canvas { width: 100%; height: 100%; object-fit: contain; }
+    #review-tools h2 { margin: 0; }
+    #review-tools button { padding: 6px 10px; }
+    #review-tools .priority-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 16px 0 8px; }
+    #review-tools .photo-navigation { margin-top: 16px; }
+    #review-filename { margin-top: 16px; overflow-wrap: anywhere; }
+    #review-priority { margin-top: 7px; }
+    .folder-tools { border-bottom: 1px solid var(--border); padding-bottom: 15px; margin-bottom: 18px; }
+    .folder-tools button, #group-nav button { padding: 6px 10px; font-size: .86rem; }
+    .folder-tools .folder-drop { border-style: dashed; text-align: left; }
+    .folder-drop small { display: block; color: var(--muted); font-size: .75rem; }
+    .folder-drop.drag-over { border-color: var(--accent); background: #e4ecdf; }
+    .packing-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .packing-actions #optimize { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+    .packing-preferences { display: flex; align-items: center; gap: 6px 9px; flex-wrap: wrap; margin-top: 8px; }
+    .packing-option { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
+    .packing-option input { margin: 0; accent-color: var(--accent); }
+    .packing-help { display: contents; }
+    .packing-help summary { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #aeb2a7; border-radius: 50%; font-size: .75rem; cursor: pointer; color: var(--muted); list-style: none; }
+    .packing-help summary::-webkit-details-marker { display: none; }
+    .packing-help p { flex-basis: 100%; margin-top: 0; }
+    #group-nav { display: flex; gap: 6px; margin-top: 12px; }
+    #group-nav select { flex: 1; min-width: 0; }
+    #group-nav[hidden], #custom-size[hidden] { display: none; }
+    .upload { width: 100%; border-style: dashed; padding: 9px; }
+    .upload.drag-over, .controls button:hover:not(:disabled), .calibration button:hover:not(:disabled) { background: #eef0e9; }
+    ol { list-style: none; margin: 9px 0 0; padding: 0; }
+    li { min-height: 41px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #eeede6; }
+    li[data-selected] { background: #edf2e8; border-radius: 6px; }
+    li button { flex-shrink: 0; padding: 3px 7px; font-size: .8rem; }
+    .icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 29px; min-height: 28px; }
+    .icon-button svg { display: block; width: 16px; height: 16px; }
+    li .filename { min-width: 0; flex: 1 1 auto; text-align: left; border: 0; background: transparent; padding-left: 0; white-space: nowrap; font-size: .85rem; }
+    .filename span, .filename small { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .filename small { color: #854317; font-size: .75rem; }
+    .review { margin-top: 8px; padding: 5px 8px; font-size: .82rem; }
+    .review-bar { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+    .counter { color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+    #mismatch-progress { flex-basis: 100%; margin-top: 3px; }
+    .photo-editor { margin-top: 10px; padding: 10px; background: #f4f4ed; border-radius: 8px; font-size: .86rem; }
+    .photo-editor strong { overflow-wrap: anywhere; }
+    .photo-editor .editor-header { display: flex; gap: 8px; justify-content: space-between; align-items: start; }
+    .editor-header button { flex-shrink: 0; }
+    .photos-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .photos-bar h2, .photos-bar .photo-navigation { margin: 0; }
+    .photo-editor button { padding: 4px 8px; }
+    .priority-buttons, .photo-navigation { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+    .photo-navigation[hidden] { display: none; }
+    .priority-buttons button[aria-pressed=true] { background: #e4ecdf; border-color: var(--accent); }
+    .crop-slider { display: block; }
+    .crop-slider input { display: block; width: 100%; accent-color: var(--accent); }
+    .crop-slider[hidden] { display: none; }
+    .position { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 19px; font-size: .85rem; }
+    .settings { margin: 15px 0 0; padding-top: 8px; border-top: 1px solid var(--border); }
+    .setting { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin: 8px 0; }
+    .setting select { max-width: 67%; }
+    #custom-size { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .gap-field { display: flex; gap: 7px; align-items: center; font-size: .9rem; }
+    select, input[type=number] { padding: 6px; font: inherit; border: 1px solid var(--border); border-radius: 6px; color: inherit; background: white; }
+    input[type=number] { width: 5.2em; padding-left: 9px; }
+    .hint, #status { color: var(--muted); font-size: .84rem; }
+    .hint { margin-top: 7px; }
+    #status { margin-top: 8px; overflow-wrap: anywhere; }
+    #status:empty { display: none; }
+    button { font: inherit; color: inherit; border: 1px solid #bfc3b7; border-radius: 7px; background: white; cursor: pointer; }
+    button:disabled { opacity: .48; cursor: default; }
+    :focus-visible { outline: 2px solid #2d623d; outline-offset: 3px; }
+    .export { width: 100%; padding: 11px 12px; font-weight: 650; color: white; background: var(--accent); border-color: var(--accent); }
+    .controls .export:hover:not(:disabled) { background: #27392d; }
+    @media (max-width: 700px) {
+      main { padding: 30px 16px; }
+      .workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .preview { padding: 16px; }
+      .controls { max-height: none; }
+      .control-content { overflow: visible; }
+      .photo-stage { height: max(220px, 50dvh); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Four-up Photo Print</h1>
+    </header>
+    <div class="workspace">
+      <figure class="preview">
+        <figcaption id="print-caption">
+          <strong>Print preview</strong>
+          <div class="preview-actions">
+            <button type="button" id="jump-to-settings" aria-label="Print settings" title="Print settings">
+              <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 3v6m6 0v6m-4 0v6"/>
+              </svg>
+              <span id="print-size-label">10.2 × 13.6 cm · 300 dpi</span>
+            </button>
+            <button type="button" id="actual-size" aria-pressed="false">Actual size</button>
+          </div>
+        </figcaption>
+        <figcaption id="review-caption" hidden><strong>Photo review</strong><span id="review-position"></span></figcaption>
+        <div id="calibration-area"><details class="calibration" id="print-calibration" hidden>
+          <summary>Calibrate screen scale</summary>
+          <p class="hint" id="scale-status"></p>
+          <div class="ruler-scroll"><div class="ruler" role="img" aria-label="50 millimeter calibration line"></div></div>
+          <form id="ruler-form">
+            <label>Measured line (mm) <input id="line-length" type="number" min="10" max="120" step="0.1" value="50" required></label>
+            <button type="submit">Calibrate</button>
+          </form>
+          <form id="diagonal-form">
+            <label>Screen diagonal (inches) <input id="diagonal" type="number" min="5" max="100" step="0.1" required></label>
+            <button type="submit">Estimate</button>
+          </form>
+        </details></div>
+        <div class="sheet-scroll" id="print-preview">
+          <div class="sheet">
+            <canvas id="sheet" width="1205" height="1606" aria-label="Four-photo print preview"></canvas>
+            <div class="slots" id="slots"></div>
+          </div>
+        </div>
+        <p class="hint" id="preview-hint">Drag photos to rearrange them. Select a photo to adjust how it fits.</p>
+        <div class="photo-stage" id="photo-stage" hidden>
+          <canvas id="review-image" hidden></canvas>
+          <p id="review-empty"></p>
+        </div>
+      </figure>
+      <section class="controls" id="print-tools" aria-labelledby="photos-heading">
+        <div class="control-content">
+        <div class="folder-tools">
+          <button class="folder-drop" id="open-folder" type="button" aria-label="Open photo folder">
+            Open photo folder
+            <small>or drop a folder here</small>
+          </button>
+          <button id="manual-mode" type="button" hidden>Single print</button>
+          <div class="setting">
+            <label for="folder-order">Folder order</label>
+            <select id="folder-order" title="Date taken uses the file's modified time when capture metadata is missing">
+              <option value="taken">Date taken</option>
+              <option value="name">Filename</option>
+            </select>
+          </div>
+          <p class="hint" id="folder-loading" hidden role="status"></p>
+          <p class="hint" id="folder-info" aria-live="polite"></p>
+          <div id="group-nav" hidden>
+            <button type="button" id="previous-group" aria-label="Previous group">←</button>
+            <select id="group-picker" aria-label="Photo group"></select>
+            <button type="button" id="next-group" aria-label="Next group">→</button>
+          </div>
+          <p class="hint" id="group-info" aria-live="polite" hidden></p>
+          <div id="packing-tools" hidden>
+            <div class="packing-actions">
+              <button type="button" id="open-review">Review priorities</button>
+              <button type="button" id="optimize" title="Pack by priority and print size">Pack prints</button>
+            </div>
+            <div class="packing-preferences">
+              <label class="packing-option"><input type="checkbox" id="separate-shapes"> Separate mismatches</label>
+              <details class="packing-help">
+                <summary aria-label="About separating mismatches">?</summary>
+                <p class="hint">When packing, photos that need extra white space go on separate prints and stay uncropped.</p>
+              </details>
+            </div>
+          </div>
+        </div>
+        <div class="photos-bar">
+          <h2 id="photos-heading">Photos</h2>
+          <div class="photo-navigation" id="photo-nav" hidden>
+            <button type="button" id="previous-photo">Previous photo</button>
+            <button type="button" id="next-photo">Next photo</button>
+          </div>
+        </div>
+        <button class="upload" id="upload" type="button">Add photos</button>
+        <input id="files" type="file" accept="image/*,.heic,.heif" multiple hidden>
+        <div id="print-mismatch">
+          <div class="review-bar" id="mismatch-tools">
+            <button class="review" id="review-shapes" type="button" aria-describedby="mismatch-count mismatch-progress">Next mismatched photo</button>
+            <span class="counter" id="mismatch-count">0/0</span>
+            <span class="counter" id="mismatch-progress" hidden></span>
+          </div>
+        </div>
+        <div class="photo-editor" id="photo-editor" hidden>
+          <div class="editor-header">
+            <strong id="edited-photo"></strong>
+            <button type="button" id="replace-photo" title="Choose a new file for this slot">Replace photo</button>
+          </div>
+          <div id="priority-editor" hidden>
+            <div class="priority-buttons" id="priority-buttons" role="group" aria-label="Print priority"></div>
+            <p class="hint">Press 1–4 to assign a size and advance.</p>
+          </div>
+          <div class="setting">
+            <label for="photo-fit">Photo fit</label>
+            <select id="photo-fit">
+              <option value="whole">Fit whole photo</option>
+              <option value="crop">Fill and crop</option>
+            </select>
+          </div>
+          <label class="crop-slider" id="horizontal-crop" hidden>Slide photo left or right
+            <input id="crop-x" type="range" min="-100" max="100" step="1" value="0">
+          </label>
+          <label class="crop-slider" id="vertical-crop" hidden>Slide photo up or down
+            <input id="crop-y" type="range" min="-100" max="100" step="1" value="0">
+          </label>
+        </div>
+        <ol id="photo-list" aria-label="Photos in reading order"></ol>
+        <div class="settings" id="settings">
+          <div class="setting">
+            <label for="print-size">Print size</label>
+            <select id="print-size">
+              <option value="10.2x13.6">Digital · 10.2 × 13.6 cm</option>
+              <option value="10.2x15.3">Classic · 10.2 × 15.3 cm</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div id="custom-size" hidden>
+            <label class="gap-field">Width <input id="print-width" type="number" min="5" max="40" step="0.1" value="10.2" required> cm</label>
+            <label class="gap-field">Height <input id="print-height" type="number" min="5" max="40" step="0.1" value="13.6" required> cm</label>
+          </div>
+          <div class="setting">
+            <label for="border-style">Border style</label>
+            <select id="border-style">
+              <option value="frame">Equal frames</option>
+              <option value="cross">White cross</option>
+            </select>
+          </div>
+          <div class="setting">
+            <label for="gap">Center gap</label>
+            <div class="gap-field"><input id="gap" type="number" min="0" max="30" step="0.1" value="0" required aria-describedby="gap-hint"><span>mm</span></div>
+          </div>
+          <p class="hint" id="gap-hint">The outside border is half the center gap.</p>
+        </div>
+        </div>
+        <div class="export-footer">
+          <p id="packing-note" class="hint" aria-live="polite"></p>
+          <button class="export" id="export" type="button" disabled>Download print JPEG</button>
+          <p id="status" role="status"></p>
+        </div>
+      </section>
+      <section class="controls" id="review-tools" aria-labelledby="review-heading" hidden>
+        <div class="setting">
+          <h2 id="review-heading">Review priorities</h2>
+          <button type="button" id="close-review">Back to print layout</button>
+        </div>
+        <p id="review-filename" aria-live="polite"></p>
+        <p class="hint" id="review-priority"></p>
+        <div class="priority-buttons" id="review-priority-buttons" role="group" aria-label="Assign priority and advance"></div>
+        <p class="hint">Press 1–4 or choose a size to assign it and advance.</p>
+        <div class="photo-navigation">
+          <button type="button" id="raise-priority">Raise priority</button>
+          <button type="button" id="review-previous">Previous</button>
+          <button type="button" id="review-next">Next</button>
+        </div>
+        <div id="large-mismatch"></div>
+        <p class="hint" id="review-note" role="status"></p>
+      </section>
+    </div>
+  </main>
+  <script src="vendor/exifr.js"></script>
+  <script src="photo-metadata.js"></script>
+  <script src="print-layout.js"></script>
+  <script>
+    'use strict';
+
+    const dpi = 300;
+    const pixelsPerMillimeter = dpi / 25.4;
+    const canvas = document.getElementById('sheet');
+    const context = canvas.getContext('2d', { alpha: false });
+    const slotsContainer = document.getElementById('slots');
+    const previewHint = document.getElementById('preview-hint');
+    const controlContent = document.querySelector('#print-tools .control-content');
+    const gapInput = document.getElementById('gap');
+    const fileInput = document.getElementById('files');
+    const uploadButton = document.getElementById('upload');
+    const exportButton = document.getElementById('export');
+    const status = document.getElementById('status');
+    const printSize = document.getElementById('print-size');
+    const customSize = document.getElementById('custom-size');
+    const printWidth = document.getElementById('print-width');
+    const printHeight = document.getElementById('print-height');
+    const borderStyle = document.getElementById('border-style');
+    const settingsControls = document.querySelectorAll('#settings input, #settings select');
+    const openFolder = document.getElementById('open-folder');
+    const manualMode = document.getElementById('manual-mode');
+    const folderInfo = document.getElementById('folder-info');
+    const folderLoading = document.getElementById('folder-loading');
+    const folderOrder = document.getElementById('folder-order');
+    const groupNav = document.getElementById('group-nav');
+    const groupPicker = document.getElementById('group-picker');
+    const groupInfo = document.getElementById('group-info');
+    const previousGroup = document.getElementById('previous-group');
+    const nextGroup = document.getElementById('next-group');
+    const optimizeButton = document.getElementById('optimize');
+    const packingTools = document.getElementById('packing-tools');
+    const packingNote = document.getElementById('packing-note');
+    const separateShapes = document.getElementById('separate-shapes');
+    const previousPhoto = document.getElementById('previous-photo');
+    const nextPhoto = document.getElementById('next-photo');
+    const photoNav = document.getElementById('photo-nav');
+    const reviewButton = document.getElementById('review-shapes');
+    const mismatchCount = document.getElementById('mismatch-count');
+    const mismatchProgress = document.getElementById('mismatch-progress');
+    const openReview = document.getElementById('open-review');
+    const closeReview = document.getElementById('close-review');
+    const reviewNext = document.getElementById('review-next');
+    const reviewPrevious = document.getElementById('review-previous');
+    const raisePriority = document.getElementById('raise-priority');
+    const reviewImage = document.getElementById('review-image');
+    const reviewEmpty = document.getElementById('review-empty');
+    const reviewNote = document.getElementById('review-note');
+    const printOnly = ['print-caption', 'print-preview', 'calibration-area', 'preview-hint', 'print-tools'].map((id) => document.getElementById(id));
+    const reviewOnly = ['review-caption', 'photo-stage', 'review-tools'].map((id) => document.getElementById(id));
+    const photoEditor = document.getElementById('photo-editor');
+    const photoFit = document.getElementById('photo-fit');
+    const replacePhoto = document.getElementById('replace-photo');
+    const cropX = document.getElementById('crop-x');
+    const cropY = document.getElementById('crop-y');
+    const standardSizes = [
+      { choice: '10.2x13.6', label: 'Digital', width: 10.2, height: 13.6 },
+      { choice: '10.2x15.3', label: 'Classic', width: 10.2, height: 15.3 }
+    ];
+    const customOption = printSize.querySelector('[value=custom]');
+    const mismatchThreshold = 0.03;
+    const manualPhotos = Array(4).fill(null);
+    const folderSupported = typeof window.showDirectoryPicker === 'function';
+    const photoExtension = /\.(avif|bmp|gif|heic|heif|ico|jfif|jpe?g|jxl|png|svg|tiff?|webp)$/i;
+    const filenameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const previewCache = new Map();
+    const pendingPreviews = new WeakMap();
+    const pendingShapes = new WeakMap();
+    const cachePixelLimit = 32_000_000;
+    const icons = {
+      earlier: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+      previous: '<path d="M19 12H5m7-7-7 7 7 7"/>',
+      next: '<path d="M5 12h14m-7-7 7 7-7 7"/>',
+      rotate: '<path d="M20 5v5h-5m5 0a8 8 0 1 0 .1 4"/>',
+      remove: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>'
+    };
+    let cachedPixels = 0;
+    let heifModule;
+    let batch = null;
+    let groupIndex = 0;
+    let photos = manualPhotos;
+    let previewImages = Array(4).fill(null);
+    let size = standardSizes[0];
+    let sharedSizeChoice = size.choice;
+    let activeSlot = null;
+    let selectedPhoto = null;
+    let draggedPhoto = null;
+    let gap = Number(gapInput.value);
+    let importing = false;
+    let exporting = false;
+    let reviewing = false;
+    let shownReviewImage = null;
+
+    function makePriorityButtons(container) {
+      return priorityTiers.map(({ units, label }, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = (index + 1) + ' ' + label;
+        button.title = (index + 1) + ' · ' + label + ' sheet';
+        button.addEventListener('click', () => void assignPriority(units));
+        container.append(button);
+        return button;
+      });
+    }
+
+    const priorityButtons = makePriorityButtons(document.getElementById('priority-buttons'));
+    const largePriorityButtons = makePriorityButtons(document.getElementById('review-priority-buttons'));
+
+    function setButtonIcon(button, icon, label) {
+      button.classList.add('icon-button');
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      button.innerHTML = '<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+        + icons[icon] + '</svg>';
+    }
+
+    function choosePhotos(index) {
+      activeSlot = index;
+      fileInput.multiple = index === null;
+      fileInput.click();
+    }
+
+    function directoryItem(transfer) {
+      return Array.from(transfer.items).find((item) => item.kind === 'file'
+        && item.webkitGetAsEntry?.()?.isDirectory);
+    }
+
+    function allowDrop(button, index) {
+      button.addEventListener('dragover', (event) => {
+        const movingPhoto = index !== null && draggedPhoto !== null;
+        if (importing || exporting || (!movingPhoto && !event.dataTransfer.types.includes('Files'))) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = movingPhoto ? 'move' : 'copy';
+        button.classList.add('drag-over');
+      });
+      button.addEventListener('dragleave', () => button.classList.remove('drag-over'));
+      button.addEventListener('drop', (event) => {
+        event.preventDefault();
+        button.classList.remove('drag-over');
+        if (importing || exporting) return;
+        if (index !== null && draggedPhoto !== null) {
+          swapPhotos(draggedPhoto, index);
+        } else if (event.dataTransfer.files.length && !directoryItem(event.dataTransfer)) {
+          void importPhotos(Array.from(event.dataTransfer.files), index);
+        }
+      });
+    }
+
+    function swapPhotos(from, to) {
+      const layout = layoutFor(groupIndex);
+      if (layout[from].units !== layout[to].units) {
+        status.textContent = 'Swap photos between slots of the same size, or change priority and repack.';
+        return;
+      }
+      [photos[from], photos[to]] = [photos[to], photos[from]];
+      [previewImages[from], previewImages[to]] = [previewImages[to], previewImages[from]];
+      selectedPhoto = to;
+      refresh();
+    }
+
+    const slotControls = Array.from({ length: 8 }, (_, index) => {
+      const position = index + 1;
+      const slot = document.createElement('button');
+      slot.type = 'button';
+      slot.className = 'slot';
+      const placeholder = document.createElement('span');
+      placeholder.innerHTML = '<b aria-hidden="true">+</b>Add photo ' + position;
+      slot.append(placeholder);
+      slot.addEventListener('click', () => selectSlot(index));
+      slot.addEventListener('dragstart', (event) => {
+        if (!photos[index] || importing || exporting) {
+          event.preventDefault();
+          return;
+        }
+        draggedPhoto = index;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', photos[index].name);
+      });
+      slot.addEventListener('dragend', () => {
+        draggedPhoto = null;
+        for (const control of slotControls) control.slot.classList.remove('drag-over');
+      });
+      allowDrop(slot, index);
+      slotsContainer.append(slot);
+
+      const row = document.createElement('li');
+      const number = document.createElement('span');
+      number.className = 'position';
+      number.textContent = position;
+      const filename = document.createElement('button');
+      filename.type = 'button';
+      filename.className = 'filename';
+      filename.addEventListener('click', () => selectSlot(index));
+      const name = document.createElement('span');
+      const shape = document.createElement('small');
+      filename.append(name, shape);
+      const move = document.createElement('button');
+      move.type = 'button';
+      setButtonIcon(move, 'earlier', 'Move photo ' + position + ' one slot earlier');
+      move.addEventListener('click', () => {
+        swapPhotos(index, index - 1);
+        slotControls[index - 1].slot.focus();
+      });
+      const rotate = document.createElement('button');
+      rotate.type = 'button';
+      setButtonIcon(rotate, 'rotate', 'Rotate photo ' + position + ' clockwise');
+      rotate.addEventListener('click', () => {
+        const photo = photos[index];
+        const image = previewImages[index];
+        if (!image) return;
+        photo.turns = ((photo.turns ?? bestTurns(image, cells(canvas)[index])) + 1) % 4;
+        refresh();
+      });
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      setButtonIcon(remove, 'remove', 'Remove photo ' + position);
+      remove.addEventListener('click', () => {
+        photos[index] = null;
+        previewImages[index] = null;
+        if (selectedPhoto === index) selectedPhoto = null;
+        status.textContent = '';
+        refresh();
+        slot.focus();
+      });
+      row.append(number, filename, move, rotate, remove);
+      document.getElementById('photo-list').append(row);
+      return { slot, placeholder, filename, name, shape, move, rotate, remove };
+    });
+
+    function selectSlot(index) {
+      if (importing || exporting) return;
+      if (!previewImages[index]) {
+        choosePhotos(index);
+      } else {
+        selectedPhoto = selectedPhoto === index ? null : index;
+        refresh();
+        if (selectedPhoto !== null && matchMedia('(min-width: 701px)').matches) revealControl(photoEditor);
+      }
+    }
+
+    function revealControl(element) {
+      const content = controlContent.getBoundingClientRect();
+      const bounds = element.getBoundingClientRect();
+      if (bounds.top < content.top || bounds.bottom > content.bottom) {
+        controlContent.scrollTop += bounds.top - content.top - 10;
+      }
+    }
+
+    function layoutFor(index) {
+      return batch?.layouts?.[index] ?? quarterLayout;
+    }
+
+    function cells(sheet, layout = layoutFor(groupIndex)) {
+      return slotPixels(sheet, layout, Math.round(gap * pixelsPerMillimeter), borderStyle.value === 'frame');
+    }
+
+    function containScale(cell, width, height) {
+      return Math.min(cell.width / width, cell.height / height);
+    }
+
+    function bestTurns(image, cell) {
+      const { naturalWidth: width, naturalHeight: height } = image;
+      return Number(containScale(cell, height, width) > containScale(cell, width, height));
+    }
+
+    function photoLayout(photo, image, cell) {
+      const turns = photo.turns ?? bestTurns(image, cell);
+      const width = turns % 2 ? image.naturalHeight : image.naturalWidth;
+      const height = turns % 2 ? image.naturalWidth : image.naturalHeight;
+      const fitScale = containScale(cell, width, height);
+      const empty = Math.max(0, 1 - (width * fitScale / cell.width) * (height * fitScale / cell.height));
+      const scale = photo.crop ? Math.max(cell.width / width, cell.height / height) : fitScale;
+      const overflowX = Math.max(0, width * scale - cell.width);
+      const overflowY = Math.max(0, height * scale - cell.height);
+      return { turns, scale, empty, overflowX, overflowY };
+    }
+
+    function clearSheet(sheet, context) {
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, sheet.width, sheet.height);
+      context.imageSmoothingQuality = 'high';
+    }
+
+    function drawPhoto(context, cell, photo, image) {
+      const { naturalWidth: width, naturalHeight: height } = image;
+      const { turns, scale, overflowX, overflowY } = photoLayout(photo, image, cell);
+      const offsetX = overflowX * (photo.cropX ?? 0) / 200;
+      const offsetY = overflowY * (photo.cropY ?? 0) / 200;
+      const orientedWidth = turns % 2 ? height : width;
+      const orientedHeight = turns % 2 ? width : height;
+      const scaledWidth = Math.ceil(orientedWidth * scale - 1e-8);
+      const scaledHeight = Math.ceil(orientedHeight * scale - 1e-8);
+      // A one-pixel difference from fitting to the raster should not create a visible seam.
+      const drawWidth = photo.crop ? Math.max(cell.width, scaledWidth)
+        : cell.width - scaledWidth <= 1 ? cell.width : scaledWidth;
+      const drawHeight = photo.crop ? Math.max(cell.height, scaledHeight)
+        : cell.height - scaledHeight <= 1 ? cell.height : scaledHeight;
+      const imageWidth = turns % 2 ? drawHeight : drawWidth;
+      const imageHeight = turns % 2 ? drawWidth : drawHeight;
+      const x = Math.round((cell.width - drawWidth) / 2 + offsetX);
+      const y = Math.round((cell.height - drawHeight) / 2 + offsetY);
+      context.save();
+      if (photo.crop) {
+        context.beginPath();
+        context.rect(cell.x, cell.y, cell.width, cell.height);
+        context.clip();
+      }
+      context.translate(cell.x + x + drawWidth / 2, cell.y + y + drawHeight / 2);
+      context.rotate(turns * Math.PI / 2);
+      context.drawImage(image, -imageWidth / 2, -imageHeight / 2, imageWidth, imageHeight);
+      context.restore();
+    }
+
+    function drawSheet() {
+      const layout = cells(canvas);
+      layout.forEach((cell, index) => {
+        const { style } = slotControls[index].slot;
+        style.left = (cell.x / canvas.width * 100) + '%';
+        style.top = (cell.y / canvas.height * 100) + '%';
+        style.width = (cell.width / canvas.width * 100) + '%';
+        style.height = (cell.height / canvas.height * 100) + '%';
+      });
+      clearSheet(canvas, context);
+      layout.forEach((cell, index) => {
+        if (previewImages[index]) drawPhoto(context, cell, photos[index], previewImages[index]);
+      });
+    }
+
+    function refreshPhotoEditor(layout, busy) {
+      const photo = photos[selectedPhoto];
+      const image = previewImages[selectedPhoto];
+      photoEditor.hidden = !image;
+      if (!image) return;
+      const { overflowX, overflowY } = photoLayout(photo, image, layout[selectedPhoto]);
+      document.getElementById('edited-photo').textContent = photo.name;
+      document.getElementById('priority-editor').hidden = !batch;
+      setPriorityButtons(priorityButtons, photo, busy);
+      photoFit.value = photo.crop ? 'crop' : 'whole';
+      cropX.value = photo.cropX ?? 0;
+      cropY.value = photo.cropY ?? 0;
+      document.getElementById('horizontal-crop').hidden = overflowX < 0.5;
+      document.getElementById('vertical-crop').hidden = overflowY < 0.5;
+      photoFit.disabled = replacePhoto.disabled = cropX.disabled = cropY.disabled = busy;
+    }
+
+    function setPriorityButtons(buttons, photo, disabled) {
+      buttons.forEach((button, index) => {
+        button.disabled = disabled;
+        const units = photo?.units ?? (photo ? quarterUnits : null);
+        button.setAttribute('aria-pressed', units === priorityTiers[index].units);
+      });
+    }
+
+    function refreshLargeReview(busy) {
+      const photo = photos[selectedPhoto];
+      const image = previewImages[selectedPhoto];
+      const items = reviewItems();
+      const current = items.findIndex((item) => item.groupNumber === groupIndex && item.index === selectedPhoto);
+      const priority = priorityTiers.find((tier) => tier.units === (photo?.units ?? quarterUnits));
+      document.getElementById('review-position').textContent = `${current + 1} / ${items.length}`;
+      document.getElementById('review-filename').textContent = photo?.name ?? '';
+      document.getElementById('review-priority').textContent = photo ? 'Priority · ' + priority.label : '';
+      setPriorityButtons(largePriorityButtons, photo, busy || !image);
+      closeReview.disabled = busy;
+      raisePriority.disabled = busy || !image || priority === priorityTiers[0];
+      reviewPrevious.disabled = busy || !neighboringPhoto(-1, items);
+      reviewNext.disabled = busy || !neighboringPhoto(1, items);
+      reviewImage.hidden = !image;
+      reviewEmpty.hidden = Boolean(image);
+      reviewEmpty.textContent = busy ? 'Loading photo…' : 'Could not open this photo.';
+      if (shownReviewImage === image || !image) return;
+      shownReviewImage = image;
+      reviewImage.width = image.width;
+      reviewImage.height = image.height;
+      reviewImage.setAttribute('aria-label', photo.name);
+      reviewImage.getContext('2d').drawImage(image, 0, 0);
+    }
+
+    function refresh() {
+      const busy = importing || exporting;
+      const layout = cells(canvas);
+      const hasSelection = selectedPhoto !== null && Boolean(previewImages[selectedPhoto]);
+      slotsContainer.classList.toggle('has-selection', hasSelection);
+      previewHint.textContent = hasSelection ? `Photo ${selectedPhoto + 1} selected. Click it again to deselect.`
+        : previewImages.some(Boolean) ? 'Click a photo to edit it. Drag photos to rearrange them.'
+          : 'Click a slot to add one photo, or use Add photos.';
+      slotControls.forEach(({ slot, placeholder, filename, name, shape, move, rotate, remove }, index) => {
+        slot.hidden = filename.parentElement.hidden = index >= photos.length;
+        if (slot.hidden) return;
+        const photo = photos[index];
+        const image = previewImages[index];
+        const selected = index === selectedPhoto && Boolean(image);
+        slot.toggleAttribute('data-photo', Boolean(image));
+        filename.parentElement.toggleAttribute('data-selected', selected);
+        placeholder.hidden = Boolean(image);
+        placeholder.lastChild.textContent = (photo ? 'Replace' : 'Add') + ' photo ' + (index + 1);
+        slot.setAttribute('aria-label', (image ? 'Edit' : photo ? 'Replace' : 'Add') + ' photo ' + (index + 1));
+        if (image) slot.setAttribute('aria-pressed', selected);
+        else slot.removeAttribute('aria-pressed');
+        slot.title = photo?.name ?? '';
+        filename.disabled = slot.disabled = busy;
+        slot.draggable = Boolean(image) && !busy;
+        const units = photo?.units ?? quarterUnits;
+        const priority = priorityTiers.find((tier) => tier.units === units);
+        name.textContent = photo ? photo.name + (batch && units !== quarterUnits ? ' · ' + priority.label : '')
+          : (batch ? 'White space' : 'Empty');
+        shape.textContent = '';
+        if (image) {
+          const { empty } = photoLayout(photo, image, layout[index]);
+          if (empty >= mismatchThreshold) shape.textContent = `${Math.round(empty * 100)}% white in Fit whole`;
+          if (photo.crop) shape.textContent = shape.textContent ? 'Cropped · ' + shape.textContent : 'Cropped';
+        } else if (photo && !importing) {
+          shape.textContent = 'Unreadable';
+        }
+        filename.title = photo?.name ?? '';
+        const slots = layoutFor(groupIndex);
+        move.disabled = !photo || !index || busy || slots[index].units !== slots[index - 1].units;
+        rotate.disabled = !previewImages[index] || busy;
+        remove.disabled = !photo || busy;
+      });
+      uploadButton.disabled = busy;
+      uploadButton.hidden = photos.every(Boolean);
+      folderOrder.disabled = busy || !folderSupported;
+      openFolder.disabled = busy || !folderSupported;
+      packingTools.hidden = !batch;
+      optimizeButton.disabled = busy || !batch?.groups.some((group) => group.some(Boolean));
+      photoNav.hidden = !batch;
+      openReview.disabled = optimizeButton.disabled;
+      separateShapes.disabled = busy;
+      previousPhoto.disabled = nextPhoto.disabled = optimizeButton.disabled;
+      manualMode.disabled = groupPicker.disabled = busy;
+      manualMode.hidden = groupNav.hidden = groupInfo.hidden = !batch;
+      previousGroup.disabled = busy || groupIndex === 0;
+      nextGroup.disabled = busy || !batch || groupIndex + 1 >= batch.groups.length;
+      groupPicker.value = groupIndex;
+      for (const control of settingsControls) control.disabled = exporting;
+      exportButton.textContent = batch ? 'Export all groups to folder' : 'Download print JPEG';
+      const pendingPriorities = batch?.groups.some((group, groupNumber) =>
+        group.some((photo, index) => photo && (photo.units ?? quarterUnits) !== layoutFor(groupNumber)[index].units));
+      const missingPhotos = previewImages.filter((image) => !image).length;
+      packingNote.textContent = pendingPriorities ? 'Pack prints to apply your new priorities.'
+        : !batch && !busy && missingPhotos ? `Add ${missingPhotos} more ${missingPhotos === 1 ? 'photo' : 'photos'} to export.` : '';
+      exportButton.disabled = busy || pendingPriorities || (!batch && previewImages.some((image) => !image))
+        || !gapInput.validity.valid || (printSize.value === 'custom' && !customDimensionsValid());
+      if (batch) {
+        const groupCount = batch.groups.length;
+        if (groupPicker.options[groupIndex]) groupPicker.options[groupIndex].textContent = groupLabel(groupIndex);
+        folderInfo.textContent = `${batch.directory.name} · ${groupCount} ${groupCount === 1 ? 'group' : 'groups'}`;
+        const otherPartial = batch.groups.filter((group, index) => index !== groupIndex && group.includes(null)).length;
+        if (otherPartial) {
+          folderInfo.textContent += `. ${otherPartial} other ${otherPartial === 1 ? 'group has' : 'groups have'} empty slots that will print white.`;
+        }
+        const blank = photos.filter((photo) => !photo).length;
+        const unreadable = importing ? 0 : photos.filter((photo, index) => photo && !previewImages[index]).length;
+        const notes = [];
+        if (blank) notes.push(`${blank} empty ${blank === 1 ? 'slot will' : 'slots will'} print white.`);
+        if (unreadable) notes.push(`${unreadable} unreadable ${unreadable === 1 ? 'file' : 'files'}. Replace or remove before exporting, or leave white.`);
+        groupInfo.textContent = notes.join(' ');
+      }
+      updateReviewCounter();
+      if (reviewing) {
+        refreshLargeReview(busy);
+      } else {
+        refreshPhotoEditor(layout, busy);
+        drawSheet();
+      }
+    }
+
+    function isHeif(file) {
+      return /\.(heic|heif)$/i.test(file.name) || /^image\/hei[cf](?:-sequence)?$/i.test(file.type);
+    }
+
+    function loadHeif() {
+      if (!heifModule) {
+        heifModule = new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'vendor/libheif-bundle.js';
+          script.onload = () => Promise.resolve().then(() => window.libheif()).then(resolve, reject);
+          script.onerror = () => reject(new Error('Could not load the HEIC decoder'));
+          document.head.append(script);
+        });
+      }
+      return heifModule;
+    }
+
+    async function readHeif(file, dimensionsOnly = false) {
+      const [lib, bytes] = await Promise.all([loadHeif(), file.arrayBuffer()]);
+      const decoder = new lib.HeifDecoder();
+      let images = [];
+      try {
+        images = decoder.decode(new Uint8Array(bytes));
+        const image = images.find((item) => item.is_primary()) ?? images[0];
+        if (!image) throw new Error('No primary HEIC photo');
+        const width = image.get_width();
+        const height = image.get_height();
+        if (!width || !height) throw new Error('Invalid HEIC dimensions');
+        if (dimensionsOnly) return { naturalWidth: width, naturalHeight: height };
+        const decoded = document.createElement('canvas');
+        decoded.width = width;
+        decoded.height = height;
+        const drawing = decoded.getContext('2d');
+        const data = await new Promise((resolve, reject) => {
+          image.display(drawing.createImageData(width, height), (pixels) => {
+            if (pixels) resolve(pixels);
+            else reject(new Error('Could not decode HEIC pixels'));
+          });
+        });
+        drawing.putImageData(data, 0, 0);
+        return Object.assign(decoded, { naturalWidth: width, naturalHeight: height });
+      } finally {
+        for (const image of images) image.free();
+        if (decoder.decoder) lib.heif_context_free(decoder.decoder);
+      }
+    }
+
+    async function decodePhoto(file) {
+      const source = URL.createObjectURL(file);
+      try {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        return image;
+      } catch (error) {
+        if (!isHeif(file)) throw error;
+      } finally {
+        URL.revokeObjectURL(source);
+      }
+      return readHeif(file);
+    }
+
+    async function importPhotos(files, index) {
+      if (!files.length || importing || exporting) return;
+      const available = index === null
+        ? photos.flatMap((photo, position) => photo ? [] : [position])
+        : [index];
+      if (!available.length) {
+        status.textContent = 'All slots are filled. Select a photo and choose Replace photo.';
+        return;
+      }
+      const replacing = index !== null && Boolean(photos[index]);
+      importing = true;
+      status.textContent = 'Loading photos…';
+      refresh();
+      const declined = [];
+      let next = 0;
+      let skipped = 0;
+      for (const file of files) {
+        if (next === available.length) {
+          skipped++;
+          continue;
+        }
+        try {
+          const index = available[next];
+          const image = await decodePhoto(file);
+          previewImages[index] = makePreview(image);
+          const units = photos[index]?.units ?? layoutFor(groupIndex)[index].units;
+          photos[index] = { file, name: file.name, turns: null, units, shape: dimensionsOf(image) };
+          cachePreview(photos[index], previewImages[index]);
+          next++;
+        } catch {
+          declined.push(file.name);
+        }
+      }
+      importing = false;
+      const messages = [];
+      if (index !== null && next) {
+        selectedPhoto = index;
+        if (replacing) messages.push(`Replaced photo ${index + 1} with ${photos[index].name}.`);
+      }
+      if (declined.length) messages.push('Could not open ' + declined.join(', ') + '.');
+      if (skipped) messages.push(`${skipped} extra ${skipped === 1 ? 'file was' : 'files were'} skipped.`);
+      status.textContent = messages.join(' ');
+      refresh();
+    }
+
+    function dimensionsOf(image) {
+      return { naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
+    }
+
+    function makePreview(image) {
+      const { naturalWidth, naturalHeight } = image;
+      const scale = 1800 / Math.max(naturalWidth, naturalHeight);
+      if (scale >= 1) return image;
+      const preview = document.createElement('canvas');
+      preview.width = Math.max(1, Math.round(naturalWidth * scale));
+      preview.height = Math.max(1, Math.round(naturalHeight * scale));
+      const drawing = preview.getContext('2d');
+      drawing.imageSmoothingQuality = 'high';
+      drawing.drawImage(image, 0, 0, preview.width, preview.height);
+      return Object.assign(preview, { naturalWidth, naturalHeight });
+    }
+
+    function cachePreview(photo, image) {
+      const pixels = image.width * image.height;
+      if (pixels > cachePixelLimit) return;
+      previewCache.set(photo, { image, pixels });
+      cachedPixels += pixels;
+      while (cachedPixels > cachePixelLimit) {
+        const oldest = previewCache.keys().next().value;
+        cachedPixels -= previewCache.get(oldest).pixels;
+        previewCache.delete(oldest);
+      }
+    }
+
+    async function openOriginal(photo) {
+      const file = photo.file ?? await photo.handle.getFile();
+      return decodePhoto(file);
+    }
+
+    async function readGroupPhoto(photo, remember = true) {
+      const cached = previewCache.get(photo);
+      if (cached) {
+        previewCache.delete(photo);
+        previewCache.set(photo, cached);
+        return cached.image;
+      }
+      if (pendingPreviews.has(photo)) return pendingPreviews.get(photo);
+      const decoding = (async () => {
+        try {
+          const image = await openOriginal(photo);
+          photo.shape = dimensionsOf(image);
+          const preview = makePreview(image);
+          if (remember) cachePreview(photo, preview);
+          return preview;
+        } catch {
+          photo.shape = null;
+          return null;
+        } finally {
+          pendingPreviews.delete(photo);
+        }
+      })();
+      pendingPreviews.set(photo, decoding);
+      return decoding;
+    }
+
+    async function readShape(photo) {
+      if (photo.shape !== undefined) return photo.shape;
+      if (pendingShapes.has(photo)) return pendingShapes.get(photo);
+      const reading = (async () => {
+        try {
+          const file = photo.file ?? await photo.handle.getFile();
+          if (isHeif(file)) {
+            try {
+              photo.shape = await readHeif(file, true);
+            } catch {
+              await readGroupPhoto(photo, false);
+            }
+          } else {
+            await readGroupPhoto(photo, false);
+          }
+        } catch {
+          photo.shape ??= null;
+        } finally {
+          pendingShapes.delete(photo);
+        }
+        return photo.shape;
+      })();
+      pendingShapes.set(photo, reading);
+      return reading;
+    }
+
+    async function readGroup(group, remember = true) {
+      const images = [];
+      for (const photo of group) images.push(photo ? await readGroupPhoto(photo, remember) : null);
+      return images;
+    }
+
+    function getPrintSize(choice) {
+      if (choice === 'custom') return { width: printWidth.valueAsNumber, height: printHeight.valueAsNumber };
+      return standardSizes.find((format) => format.choice === choice);
+    }
+
+    function pixelSize({ width, height }) {
+      return {
+        width: Math.round(width * 10 * pixelsPerMillimeter),
+        height: Math.round(height * 10 * pixelsPerMillimeter)
+      };
+    }
+
+    function groupLabel(index) {
+      const label = `Group ${index + 1} of ${batch.groups.length}`;
+      const format = batch.sizes?.[index];
+      if (!format) return label;
+      const count = batch.groups[index].filter(Boolean).length;
+      return `${count}\uFE0F\u20E3 ${label} · ${format.label}`;
+    }
+
+    function updateGroupPicker() {
+      groupPicker.replaceChildren(...batch.groups.map((_, index) => new Option(groupLabel(index), index)));
+      groupPicker.value = groupIndex;
+    }
+
+    async function showGroup(index, selected = null) {
+      if (importing || exporting) return;
+      importing = true;
+      groupIndex = index;
+      photos = batch ? batch.groups[index] : manualPhotos;
+      previewImages = photos.map(() => null);
+      selectedPhoto = selected;
+      customOption.hidden = Boolean(batch?.sizes);
+      printSize.value = batch?.sizes?.[index].choice ?? sharedSizeChoice;
+      status.textContent = 'Loading preview…';
+      updateSettings();
+      previewImages = await readGroup(photos);
+      importing = false;
+      status.textContent = '';
+      refresh();
+      if (batch) void preloadNextGroup(batch, index);
+    }
+
+    async function preloadNextGroup(folder, index) {
+      const next = folder.groups[index + 1];
+      if (!next) return;
+      for (const photo of next) {
+        if (batch !== folder || reviewing || groupIndex !== index || importing || exporting) return;
+        if (photo) await readGroupPhoto(photo);
+      }
+    }
+
+    async function scanShapes(folder) {
+      const progress = setInterval(() => {
+        if (batch === folder) updateReviewCounter();
+        else clearInterval(progress);
+      }, 150);
+      try {
+        for (const photo of folder.groups.flat().filter(Boolean)) {
+          while (batch === folder && (importing || exporting)) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          if (batch !== folder) return;
+          await readShape(photo);
+        }
+      } finally {
+        clearInterval(progress);
+        if (batch === folder) updateReviewCounter();
+      }
+    }
+
+    function comparePhotoNames(a, b) {
+      return filenameOrder.compare(a.name, b.name) || (a.name < b.name ? -1 : Number(a.name > b.name));
+    }
+
+    async function orderPhotos(entries) {
+      if (folderOrder.value === 'name') return entries.sort(comparePhotoNames);
+      const missing = entries.filter((photo) => photo.takenAt === undefined);
+      if (missing.length) {
+        folderLoading.hidden = false;
+        try {
+          for (let index = 0; index < missing.length; index += 8) {
+            folderLoading.textContent = `Reading capture dates (${index}/${missing.length})…`;
+            await Promise.all(missing.slice(index, index + 8).map(async (photo) => {
+              try {
+                const file = photo.file ?? await photo.handle.getFile();
+                photo.takenAt = await photoCaptureTime(file);
+              } catch {
+                photo.takenAt = null;
+              }
+            }));
+          }
+        } finally {
+          folderLoading.hidden = true;
+        }
+      }
+      return entries.sort((a, b) => ((a.takenAt ?? Infinity) - (b.takenAt ?? Infinity)) || comparePhotoNames(a, b));
+    }
+
+    function fourUpGroups(entries) {
+      const groups = [];
+      for (let index = 0; index < entries.length; index += 4) {
+        const group = entries.slice(index, index + 4);
+        while (group.length < 4) group.push(null);
+        groups.push(group);
+      }
+      return groups;
+    }
+
+    async function reorderFolder() {
+      if (!batch || importing || exporting) return;
+      const entries = batch.groups.flat().filter(Boolean);
+      if (!entries.length) return;
+      importing = true;
+      refresh();
+      await orderPhotos(entries);
+      if (batch.layouts) {
+        const ranks = new Map(entries.map((photo, index) => [photo, index]));
+        const ordering = batch.groups.map((group, index) => ({
+          index,
+          rank: Math.min(...group.map((photo) => ranks.get(photo) ?? Infinity))
+        })).sort((a, b) => a.rank - b.rank);
+        batch.groups = ordering.map(({ index }) => batch.groups[index]);
+        batch.layouts = ordering.map(({ index }) => batch.layouts[index]);
+        batch.sizes = ordering.map(({ index }) => batch.sizes[index]);
+      } else {
+        batch.groups = fourUpGroups(entries);
+      }
+      updateGroupPicker();
+      importing = false;
+      await showGroup(0);
+    }
+
+    async function loadFolder(getDirectory) {
+      if (importing || exporting || reviewing) return;
+      importing = true;
+      refresh();
+      try {
+        const directory = await getDirectory();
+        if (directory?.kind !== 'directory') {
+          status.textContent = 'Drop one photo folder, or use Open photo folder.';
+          return;
+        }
+        status.textContent = 'Finding photos…';
+        const entries = [];
+        for await (const entry of directory.values()) {
+          if (entry.kind === 'file' && photoExtension.test(entry.name)) {
+            entries.push({ handle: entry, name: entry.name, turns: null });
+          }
+        }
+        if (!entries.length) {
+          status.textContent = 'No image files found in ' + directory.name + '.';
+          return;
+        }
+        batch = { directory, groups: fourUpGroups(await orderPhotos(entries)) };
+        updateGroupPicker();
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          status.textContent = 'Could not open the folder. Choose a folder you can read and write.';
+        }
+        return;
+      } finally {
+        importing = false;
+        refresh();
+      }
+      await showGroup(0);
+      void scanShapes(batch);
+    }
+
+    function reviewItems() {
+      const groups = batch?.groups ?? [photos];
+      return groups.flatMap((group, groupNumber) =>
+        group.flatMap((photo, index) => photo ? [{ photo, index, groupNumber }] : [])
+      );
+    }
+
+    function isMismatch({ photo, index, groupNumber }, layouts) {
+      if (!photo.shape) return false;
+      let layout = layouts.get(groupNumber);
+      if (!layout) {
+        const dimensions = batch?.sizes?.[groupNumber] ?? size;
+        layout = cells(pixelSize(dimensions), layoutFor(groupNumber));
+        layouts.set(groupNumber, layout);
+      }
+      return photoLayout(photo, photo.shape, layout[index]).empty >= mismatchThreshold;
+    }
+
+    function updateReviewCounter() {
+      const busy = importing || exporting;
+      const layouts = new Map();
+      const items = reviewItems();
+      const matches = items.filter((item) => isMismatch(item, layouts));
+      const analyzed = items.filter(({ photo }) => photo.shape !== undefined).length;
+      const pending = analyzed < items.length;
+      const current = matches.findIndex(({ index, groupNumber }) => index === selectedPhoto && groupNumber === groupIndex);
+      mismatchCount.textContent = (current + 1) + '/' + matches.length;
+      mismatchCount.title = `${current + 1} of ${matches.length} mismatched photos found`;
+      mismatchProgress.hidden = !pending;
+      mismatchProgress.textContent = pending ? `Still counting (${analyzed}/${items.length} analyzed)` : '';
+      reviewButton.disabled = busy || (!matches.length && !pending);
+    }
+
+    async function selectReviewItem(item) {
+      if (reviewing) {
+        await selectLargePhoto(item);
+        return;
+      }
+      if (item.groupNumber !== groupIndex) {
+        await showGroup(item.groupNumber, item.index);
+      } else {
+        selectedPhoto = item.index;
+        refresh();
+      }
+    }
+
+    async function reviewNextShape() {
+      const candidates = reviewItems();
+      const selected = candidates.findIndex(({ index, groupNumber }) =>
+        groupNumber > groupIndex || (groupNumber === groupIndex && index > (selectedPhoto ?? -1))
+      );
+      const start = selected === -1 ? 0 : selected;
+      const layouts = new Map();
+      const feedback = reviewing ? reviewNote : status;
+      importing = true;
+      feedback.textContent = 'Checking photo shapes…';
+      refresh();
+      let match;
+      let updated = performance.now();
+      for (let offset = 0; offset < candidates.length; offset++) {
+        const candidate = candidates[(start + offset) % candidates.length];
+        await readShape(candidate.photo);
+        if (performance.now() - updated > 150) {
+          updateReviewCounter();
+          updated = performance.now();
+        }
+        if (isMismatch(candidate, layouts)) {
+          match = candidate;
+          break;
+        }
+      }
+      importing = false;
+      if (!match) {
+        feedback.textContent = 'No photos leave 3% or more of their slot white in Fit whole.';
+        refresh();
+        return;
+      }
+      await selectReviewItem(match);
+      feedback.textContent = 'Selected ' + match.photo.name + '.';
+    }
+
+    function neighboringPhoto(direction, items = reviewItems()) {
+      if (direction > 0) {
+        return items.find(({ photo, index, groupNumber }) => photo.shape !== null
+          && (groupNumber > groupIndex || (groupNumber === groupIndex && index > (selectedPhoto ?? -1))));
+      }
+      return items.findLast(({ photo, index, groupNumber }) => photo.shape !== null
+        && (groupNumber < groupIndex || (groupNumber === groupIndex && index < (selectedPhoto ?? photos.length))));
+    }
+
+    async function selectLargePhoto(item) {
+      if (item.groupNumber !== groupIndex) {
+        groupIndex = item.groupNumber;
+        photos = batch.groups[groupIndex];
+        previewImages = photos.map(() => null);
+      }
+      selectedPhoto = item.index;
+      reviewNote.textContent = '';
+      if (!previewImages[selectedPhoto]) {
+        importing = true;
+        refresh();
+        previewImages[selectedPhoto] = await readGroupPhoto(item.photo);
+        importing = false;
+      }
+      refresh();
+      const next = neighboringPhoto(1);
+      if (next) void readGroupPhoto(next.photo);
+    }
+
+    async function stepPhoto(direction) {
+      if (!batch || importing || exporting) return false;
+      const next = neighboringPhoto(direction);
+      if (!next) return false;
+      await selectReviewItem(next);
+      return true;
+    }
+
+    function showReviewMode(enabled) {
+      reviewing = enabled;
+      for (const element of printOnly) element.hidden = enabled;
+      for (const element of reviewOnly) element.hidden = !enabled;
+      document.getElementById(enabled ? 'large-mismatch' : 'print-mismatch')
+        .append(document.getElementById('mismatch-tools'));
+    }
+
+    async function enterReview() {
+      if (!batch || importing || exporting) return;
+      const items = reviewItems();
+      const selected = items.find((item) => item.groupNumber === groupIndex && item.index === selectedPhoto);
+      const first = selected ?? items.find(({ photo }) => photo.shape !== null) ?? items[0];
+      if (!first) return;
+      showReviewMode(true);
+      await selectLargePhoto(first);
+      closeReview.focus();
+    }
+
+    async function exitReview() {
+      if (importing || exporting) return;
+      showReviewMode(false);
+      shownReviewImage = null;
+      reviewImage.width = 1;
+      reviewImage.height = 1;
+      await showGroup(groupIndex, selectedPhoto);
+      openReview.focus();
+    }
+
+    async function assignPriority(units) {
+      const photo = photos[selectedPhoto];
+      if (!batch || !photo || importing || exporting) return;
+      photo.units = units;
+      if (!await stepPhoto(1)) {
+        refresh();
+        const message = 'Priority set. Pack the groups when you are ready.';
+        (reviewing ? reviewNote : status).textContent = message;
+      }
+    }
+
+    async function optimizeGroups() {
+      const sourcePhotos = batch.groups.flat().filter(Boolean);
+      const regular = [];
+      const mismatched = [];
+      importing = true;
+      refresh();
+      for (const [index, photo] of sourcePhotos.entries()) {
+        status.textContent = `Checking photo ${index + 1} of ${sourcePhotos.length}…`;
+        const shape = await readShape(photo);
+        const units = photo.units ?? quarterUnits;
+        const layout = makeSlotLayout([units]);
+        const costs = standardSizes.map((format) => shape
+          ? photoLayout(photo, shape, cells(pixelSize(format), layout)[0]).empty * units
+          : units);
+        const outlier = separateShapes.checked && Math.min(...costs) >= units * mismatchThreshold;
+        (outlier ? mismatched : regular).push({ photo, units, costs });
+        if (outlier) photo.crop = false;
+      }
+      const packed = [...packPrints(regular), ...packPrints(mismatched)];
+      batch.groups = packed.map((print) => print.photos);
+      batch.layouts = packed.map((print) => print.layout);
+      batch.sizes = packed.map((print) => {
+        const costs = standardSizes.map((format) => {
+          const layout = cells(pixelSize(format), print.layout);
+          return print.photos.reduce((empty, photo, index) => {
+            if (!photo?.shape) return empty;
+            const cell = layout[index];
+            return empty + photoLayout(photo, photo.shape, cell).empty
+              * cell.width * cell.height / (format.width * format.height);
+          }, 0);
+        });
+        return standardSizes[costs[1] < costs[0] ? 1 : 0];
+      });
+      updateGroupPicker();
+      importing = false;
+      await showGroup(0);
+      status.textContent = `Packed ${sourcePhotos.length} photos into ${packed.length} prints.`;
+    }
+
+    function customDimensionsValid() {
+      return printWidth.validity.valid && printHeight.validity.valid;
+    }
+
+    function updateSettings() {
+      const custom = printSize.value === 'custom';
+      customSize.hidden = !custom;
+      if (!custom || customDimensionsValid()) {
+        size = getPrintSize(printSize.value);
+        const { width, height } = size;
+        const { width: pixelWidth, height: pixelHeight } = pixelSize(size);
+        if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+        if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+        canvas.parentElement.style.setProperty('--sheet-ratio', width / height);
+        canvas.parentElement.style.setProperty('--print-width-mm', width * 10);
+        document.getElementById('print-size-label').textContent = `${width} × ${height} cm · ${dpi} dpi`;
+      }
+
+      const framed = borderStyle.value === 'frame';
+      const maxGap = Math.min(30, (Math.min(size.width, size.height) * 10 - 2) / (framed ? 2 : 1));
+      gapInput.max = Math.floor(maxGap * 10) / 10;
+      if (gapInput.validity.rangeOverflow) gapInput.value = gapInput.max;
+      gap = gapInput.validity.valid ? gapInput.valueAsNumber : Math.min(gap, Number(gapInput.max));
+      document.getElementById('gap-hint').textContent = framed
+        ? 'The outside border is half the center gap.'
+        : 'The white cross adds a center gap only.';
+      refresh();
+    }
+
+    // Canvas exports normally have a default density. Write the print density into JFIF.
+    async function setPrintDensity(jpeg) {
+      const bytes = new Uint8Array(await jpeg.arrayBuffer());
+      const hasJfif = bytes[2] === 0xff && bytes[3] === 0xe0
+        && bytes[6] === 0x4a && bytes[7] === 0x46 && bytes[8] === 0x49
+        && bytes[9] === 0x46 && bytes[10] === 0;
+      if (hasJfif) {
+        const density = new DataView(bytes.buffer);
+        bytes[13] = 1;
+        density.setUint16(14, dpi);
+        density.setUint16(16, dpi);
+        return new Blob([bytes], { type: 'image/jpeg' });
+      }
+      const jfif = new Uint8Array([
+        0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0
+      ]);
+      const density = new DataView(jfif.buffer);
+      density.setUint16(12, dpi);
+      density.setUint16(14, dpi);
+      return new Blob([bytes.subarray(0, 2), jfif, bytes.subarray(2)], { type: 'image/jpeg' });
+    }
+
+    async function encodePrint(sheet) {
+      const jpeg = await new Promise((resolve) => sheet.toBlob(resolve, 'image/jpeg', 0.96));
+      if (!jpeg || jpeg.type !== 'image/jpeg') throw new Error('JPEG encoder unavailable');
+      return setPrintDensity(jpeg);
+    }
+
+    async function renderPrint(sheet, group, layout) {
+      const drawing = sheet.getContext('2d', { alpha: false });
+      clearSheet(sheet, drawing);
+      const unreadable = [];
+      for (const [index, photo] of group.entries()) {
+        if (!photo) continue;
+        try {
+          const original = await openOriginal(photo);
+          drawPhoto(drawing, layout[index], photo, original);
+        } catch {
+          unreadable.push(photo.name);
+        }
+      }
+      return unreadable;
+    }
+
+    async function downloadPrint() {
+      const sheet = document.createElement('canvas');
+      Object.assign(sheet, pixelSize(size));
+      const unreadable = await renderPrint(sheet, photos, cells(sheet));
+      if (unreadable.length) {
+        status.textContent = 'Could not reopen ' + unreadable.join(', ') + '. Replace the photo and try again.';
+        return;
+      }
+      const source = URL.createObjectURL(await encodePrint(sheet));
+      const link = document.createElement('a');
+      link.href = source;
+      link.download = `four-photos-${size.width}x${size.height}cm.jpg`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(source), 30_000);
+      status.textContent = 'Print JPEG ready.';
+    }
+
+    async function createOutputFolder(directory) {
+      const names = new Set();
+      for await (const name of directory.keys()) names.add(name.toLowerCase());
+      const base = 'Grouped photos';
+      let name = base;
+      for (let suffix = 2; names.has(name.toLowerCase()); suffix++) {
+        name = base + ' (' + suffix + ')';
+      }
+      return directory.getDirectoryHandle(name, { create: true });
+    }
+
+    async function savePrint(directory, name, jpeg) {
+      const file = await directory.getFileHandle(name, { create: true });
+      const writable = await file.createWritable();
+      try {
+        await writable.write(jpeg);
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => {});
+        throw error;
+      }
+    }
+
+    async function exportBatch() {
+      const { directory, groups, sizes } = batch;
+      const sheet = document.createElement('canvas');
+      const unreadable = [];
+      let saved = 0;
+      let output;
+      try {
+        if (directory.requestPermission && await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+          status.textContent = 'Allow write access to this folder to save the prints.';
+          return;
+        }
+        status.textContent = 'Creating output folder…';
+        output = await createOutputFolder(directory);
+        for (const [index, group] of groups.entries()) {
+          status.textContent = `Exporting group ${index + 1} of ${groups.length}…`;
+          const format = sizes?.[index];
+          const dimensions = pixelSize(format ?? size);
+          if (sheet.width !== dimensions.width) sheet.width = dimensions.width;
+          if (sheet.height !== dimensions.height) sheet.height = dimensions.height;
+          unreadable.push(...await renderPrint(sheet, group, cells(sheet, layoutFor(index))));
+          const number = String(index + 1).padStart(Math.max(2, String(groups.length).length), '0');
+          const suffix = format ? '-' + format.label.toLowerCase() : '';
+          await savePrint(output, `group-${number}${suffix}.jpg`, await encodePrint(sheet));
+          saved++;
+        }
+        status.textContent = `Saved ${saved} ${saved === 1 ? 'print' : 'prints'} in ${directory.name} / ${output.name}.`;
+        if (unreadable.length) {
+          const listed = unreadable.slice(0, 5).join(', ');
+          const extra = unreadable.length > 5 ? ` and ${unreadable.length - 5} more` : '';
+          status.textContent += ` Unreadable photos left white: ${listed}${extra}.`;
+        }
+      } catch {
+        const location = output ? ` in ${directory.name} / ${output.name}` : '';
+        status.textContent = `Export stopped. Saved ${saved} of ${groups.length} prints${location}. Check folder access and free space, then try again.`;
+      }
+    }
+
+    setButtonIcon(previousGroup, 'previous', 'Previous group');
+    setButtonIcon(nextGroup, 'next', 'Next group');
+    setButtonIcon(previousPhoto, 'previous', 'Previous photo');
+    setButtonIcon(nextPhoto, 'next', 'Next photo');
+    setButtonIcon(reviewPrevious, 'previous', 'Previous');
+    setButtonIcon(reviewNext, 'next', 'Next');
+    document.getElementById('jump-to-settings').addEventListener('click', () => {
+      const settings = document.getElementById('settings');
+      if (matchMedia('(min-width: 701px)').matches) revealControl(settings);
+      else settings.scrollIntoView({ block: 'start' });
+      printSize.focus({ preventScroll: true });
+    });
+    uploadButton.addEventListener('click', () => choosePhotos(null));
+    allowDrop(uploadButton, null);
+    fileInput.addEventListener('change', () => {
+      const files = Array.from(fileInput.files);
+      fileInput.value = '';
+      void importPhotos(files, activeSlot);
+    });
+    openFolder.addEventListener('click', () => void loadFolder(() => window.showDirectoryPicker({ mode: 'readwrite' })));
+    openFolder.addEventListener('dragover', (event) => {
+      if (!openFolder.disabled && event.dataTransfer.types.includes('Files')) openFolder.classList.add('drag-over');
+    });
+    openFolder.addEventListener('dragleave', (event) => {
+      if (!openFolder.contains(event.relatedTarget)) openFolder.classList.remove('drag-over');
+    });
+    window.addEventListener('dragover', (event) => {
+      if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+    });
+    window.addEventListener('drop', (event) => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      openFolder.classList.remove('drag-over');
+      if (openFolder.disabled || reviewing) return;
+      const onFolderButton = openFolder.contains(event.target);
+      const item = directoryItem(event.dataTransfer)
+        ?? (onFolderButton ? Array.from(event.dataTransfer.items).find((entry) => entry.kind === 'file') : null);
+      if (item?.getAsFileSystemHandle) {
+        void loadFolder(() => item.getAsFileSystemHandle());
+      } else if (item || onFolderButton) {
+        status.textContent = 'Use Open photo folder to choose this folder.';
+      }
+    });
+    folderOrder.addEventListener('change', () => void reorderFolder());
+    manualMode.addEventListener('click', () => {
+      batch = null;
+      folderInfo.textContent = '';
+      void showGroup(0);
+    });
+    groupPicker.addEventListener('change', () => void showGroup(Number(groupPicker.value)));
+    previousGroup.addEventListener('click', () => void showGroup(groupIndex - 1));
+    nextGroup.addEventListener('click', () => void showGroup(groupIndex + 1));
+    reviewButton.addEventListener('click', reviewNextShape);
+    optimizeButton.addEventListener('click', optimizeGroups);
+    openReview.addEventListener('click', () => void enterReview());
+    closeReview.addEventListener('click', () => void exitReview());
+    reviewPrevious.addEventListener('click', () => void stepPhoto(-1));
+    reviewNext.addEventListener('click', () => void stepPhoto(1));
+    raisePriority.addEventListener('click', () => {
+      const photo = photos[selectedPhoto];
+      const index = priorityTiers.findIndex(({ units }) => units === (photo.units ?? quarterUnits));
+      if (index <= 0) return;
+      photo.units = priorityTiers[index - 1].units;
+      refresh();
+    });
+    previousPhoto.addEventListener('click', () => void stepPhoto(-1));
+    nextPhoto.addEventListener('click', () => void stepPhoto(1));
+    document.addEventListener('keydown', (event) => {
+      if (importing || exporting
+        || event.repeat || event.altKey || event.ctrlKey || event.metaKey
+        || event.target.closest('input, select, textarea, [contenteditable=true]')) return;
+      if (reviewing && event.key === 'Escape') {
+        event.preventDefault();
+        void exitReview();
+      } else if (event.key === 'Escape' && selectedPhoto !== null) {
+        selectedPhoto = null;
+        refresh();
+      } else if (reviewing && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        void stepPhoto(event.key === 'ArrowLeft' ? -1 : 1);
+      } else if (batch && /^[1-4]$/.test(event.key) && previewImages[selectedPhoto]) {
+        event.preventDefault();
+        void assignPriority(priorityTiers[Number(event.key) - 1].units);
+      }
+    });
+    replacePhoto.addEventListener('click', () => choosePhotos(selectedPhoto));
+    photoFit.addEventListener('input', () => {
+      photos[selectedPhoto].crop = photoFit.value === 'crop';
+      refresh();
+    });
+    for (const [control, axis] of [[cropX, 'cropX'], [cropY, 'cropY']]) {
+      control.addEventListener('input', () => {
+        photos[selectedPhoto][axis] = control.valueAsNumber;
+        drawSheet();
+      });
+    }
+    for (const control of settingsControls) {
+      control.addEventListener('input', () => {
+        if (control === printSize) {
+          if (batch?.sizes) {
+            batch.sizes[groupIndex] = getPrintSize(printSize.value);
+            updateGroupPicker();
+          } else {
+            sharedSizeChoice = printSize.value;
+          }
+        }
+        updateSettings();
+      });
+    }
+    gapInput.addEventListener('blur', () => {
+      if (!gapInput.validity.valid) {
+        gapInput.value = gap;
+        refresh();
+      }
+    });
+    exportButton.addEventListener('click', async () => {
+      exporting = true;
+      refresh();
+      try {
+        if (batch) await exportBatch();
+        else await downloadPrint();
+      } catch {
+        status.textContent = 'Could not export the print. Try downloading it again.';
+      } finally {
+        exporting = false;
+        refresh();
+      }
+    });
+    if (!folderSupported) folderInfo.textContent = 'Open this file in Microsoft Edge or Chrome for folder export.';
+    updateSettings();
+  </script>
+  <script src="preview-scale.js"></script>
+</body>
+</html>
