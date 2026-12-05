@@ -20,7 +20,7 @@ If you're browsing the source on GitHub, **Code → Download ZIP** also works. E
 
 1. Add four photos. Drag them between slots to rearrange them, double-click a photo to see it larger, or click the gray area to clear the selection.
 2. Choose a print size and border style. **Equal frames** puts half the center gap at the outside edges, so a cut down the center divides the gap evenly. **White cross** puts the gap only between photos.
-3. Select a photo to rotate it, replace it, or change its fit. **Fit whole photo** keeps the entire image. **Fill and crop** fills the slot and gives you a slider to position the crop.
+3. Select a photo to rotate it, replace it, or change its fit. Scroll over the selected photo to zoom around the pointer. Drag the photo to pan, or drag its corner handle to another slot. **Reset zoom** returns it to its original scale. You can also use **Fit whole photo** or **Fill and crop** and position the crop with the slider.
 4. Choose **Download print JPEG**. The app exports at **300 dpi**.
 
 | Print size | Dimensions |
@@ -30,6 +30,12 @@ If you're browsing the source on GitHub, **Code → Download ZIP** also works. E
 | Custom | Enter the width and height in centimeters |
 
 Use **Actual size** in the preview to estimate how big the print will look. For a closer match, open **Calibrate screen scale** and measure the on-screen line with a ruler.
+
+## Save and resume
+
+Choose **Save project** to download a `.fourup` file with your original photos, edits, print settings, groups, and current view. Save before closing the app or replacing an offline copy. In the new version, choose **Open project** and select that file. You can reopen it on a different computer without finding the original photo folder.
+
+For restored folder projects, Chrome and Edge ask where to save the prints on the first export. Firefox and Safari download the usual ZIP. Keep your `.fourup` file somewhere you control, since it includes copies of the original photos.
 
 ## Process a folder
 
@@ -48,4 +54,4 @@ Use **Actual size** in the preview to estimate how big the print will look. For 
 
 ## Project files
 
-Open `index.html` to run the app locally. `print-layout.js` handles layout and packing, `photo-metadata.js` reads capture dates, and `preview-scale.js` handles screen calibration. The offline dependencies and their notices are in [vendor](vendor/README.txt).
+Open `index.html` to run the app locally. `print-layout.js` handles layout and packing, `photo-metadata.js` reads capture dates, `preview-scale.js` handles screen calibration, and `project-files.js` saves and opens portable projects. The offline dependencies and their notices are in [vendor](vendor/README.txt).

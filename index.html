@@ -17,7 +17,11 @@
     * { box-sizing: border-box; }
     body { margin: 0; }
     main { padding: 24px clamp(16px, 2.2vw, 36px); }
-    header { margin-bottom: 20px; }
+    header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    .project-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 7px; }
+    .project-tools button { padding: 6px 10px; font-size: .86rem; }
+    #project-status { color: var(--muted); font-size: .82rem; max-width: 24em; }
+    #project-status:empty { display: none; }
     h1 { margin: 0; font: 500 clamp(2rem, 3.4vw, 3rem)/1.1 Georgia, serif; }
     h2 { margin: 0 0 14px; font-size: 1.05rem; }
     p { margin: 0; }
@@ -49,10 +53,14 @@
     canvas { display: block; width: 100%; height: auto; }
     .slots { position: absolute; inset: 0; }
     .slot { position: absolute; border: 0; border-radius: 0; background: transparent; padding: 0; }
-    .slot span { display: grid; place-content: center; gap: 2px; height: 100%; border: 1px dashed #b3b7aa; background: #f6f7f2; color: var(--accent); font-size: .86rem; }
+    .slot-placeholder { display: grid; place-content: center; gap: 2px; height: 100%; border: 1px dashed #b3b7aa; background: #f6f7f2; color: var(--accent); font-size: .86rem; }
     .slot span[hidden] { display: none; }
-    .slot span b { font-size: 1.4rem; font-weight: 400; }
-    .slot:hover span, .slot.drag-over span { background: #e8eee5; }
+    .slot-placeholder b { font-size: 1.4rem; font-weight: 400; }
+    .slot:hover .slot-placeholder, .slot.drag-over .slot-placeholder { background: #e8eee5; }
+    .slot[data-pannable] { cursor: grab; touch-action: none; }
+    .slot[data-panning] { cursor: grabbing; }
+    .slot-move { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 5px; background: #fffefa; color: var(--accent); box-shadow: 0 1px 5px #0005; cursor: move; }
+    .slot-move svg { width: 17px; height: 17px; pointer-events: none; }
     .slot.drag-over { outline: 3px solid var(--accent); outline-offset: -3px; }
     .slot[draggable=true] { cursor: grab; }
     .slots.has-selection .slot[data-photo]:not([aria-pressed=true]) { background: rgb(20 24 20 / 30%); }
@@ -121,6 +129,7 @@
     .photo-editor strong { overflow-wrap: anywhere; }
     .photo-editor .editor-header { display: flex; gap: 8px; justify-content: space-between; align-items: start; }
     .editor-header button { flex-shrink: 0; }
+    .zoom-controls[hidden] { display: none; }
     .photos-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
     .photos-bar h2, .photos-bar .photo-navigation { margin: 0; }
     .photo-editor button { padding: 4px 8px; }
@@ -161,6 +170,12 @@
   <main>
     <header>
       <h1>Four-up Photo Print</h1>
+      <div class="project-tools">
+        <button id="open-project" type="button">Open project</button>
+        <button id="save-project" type="button" title="Save photos and edits to a portable .fourup file" disabled>Save project</button>
+        <input id="project-file" type="file" accept=".fourup" hidden>
+        <span id="project-status" role="status"></span>
+      </div>
     </header>
     <div class="workspace">
       <figure class="preview">
@@ -289,6 +304,10 @@
               <option value="crop">Fill and crop</option>
             </select>
           </div>
+          <div class="setting zoom-controls" id="zoom-controls" hidden>
+            <span id="photo-zoom">Zoom 100%</span>
+            <button type="button" id="reset-zoom">Reset zoom</button>
+          </div>
           <label class="crop-slider" id="horizontal-crop" hidden>Slide photo left or right
             <input id="crop-x" type="range" min="-100" max="100" step="1" value="0">
           </label>
@@ -351,6 +370,7 @@
   <script src="vendor/fflate.js"></script>
   <script src="photo-metadata.js"></script>
   <script src="print-layout.js"></script>
+  <script src="project-files.js"></script>
   <script>
     'use strict';
 
@@ -420,6 +440,13 @@
     const replacePhoto = document.getElementById('replace-photo');
     const cropX = document.getElementById('crop-x');
     const cropY = document.getElementById('crop-y');
+    const zoomControls = document.getElementById('zoom-controls');
+    const photoZoom = document.getElementById('photo-zoom');
+    const resetZoom = document.getElementById('reset-zoom');
+    const openProject = document.getElementById('open-project');
+    const saveProject = document.getElementById('save-project');
+    const projectInput = document.getElementById('project-file');
+    const projectStatus = document.getElementById('project-status');
     const standardSizes = [
       { choice: '10.2x13.6', label: 'Digital', width: 10.2, height: 13.6 },
       { choice: '10.2x15.3', label: 'Classic', width: 10.2, height: 15.3 }
@@ -558,6 +585,96 @@
         + icons[icon] + '</svg>';
     }
 
+    function framingOffset(overflow, percentage) {
+      return overflow * (percentage ?? 0) / 200;
+    }
+
+    function setFramingOffset(photo, { overflowX, overflowY }, x, y) {
+      const percent = (distance, overflow) => overflow ? Math.max(-100, Math.min(100, 200 * distance / overflow)) : 0;
+      photo.cropX = percent(x, overflowX);
+      photo.cropY = percent(y, overflowY);
+    }
+
+    function updateSlotFraming(index, busy) {
+      const { slot, moveHandle } = slotControls[index];
+      const image = previewImages[index];
+      const photo = photos[index];
+      const active = !busy && selectedPhoto === index && Boolean(image);
+      const layout = active ? photoLayout(photo, image, cells(canvas)[index]) : null;
+      const canPan = Boolean(layout && (layout.overflowX > 0.5 || layout.overflowY > 0.5));
+      slot.toggleAttribute('data-pannable', canPan);
+      slot.draggable = Boolean(image) && !busy && !canPan;
+      moveHandle.hidden = !canPan;
+      moveHandle.draggable = canPan;
+    }
+
+    function allowSlotFraming(slot, index) {
+      let pan;
+      let suppressClick = false;
+      slot.addEventListener('wheel', (event) => {
+        const photo = photos[index];
+        const image = previewImages[index];
+        if (selectedPhoto !== index || !image || importing || exporting || event.ctrlKey) return;
+        const zoom = photo.zoom ?? 1;
+        const distance = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 200 : 1);
+        const nextZoom = Math.min(maxPhotoZoom, Math.max(1, zoom * Math.exp(-distance * 0.0025)));
+        if (zoom === nextZoom) return;
+        event.preventDefault();
+        const cell = cells(canvas)[index];
+        const bounds = slot.getBoundingClientRect();
+        const x = ((event.clientX - bounds.left) / bounds.width - 0.5) * cell.width;
+        const y = ((event.clientY - bounds.top) / bounds.height - 0.5) * cell.height;
+        const before = photoLayout(photo, image, cell);
+        const ratio = nextZoom / zoom;
+        photo.zoom = nextZoom;
+        const after = photoLayout(photo, image, cell);
+        setFramingOffset(photo, after,
+          x - (x - framingOffset(before.overflowX, photo.cropX)) * ratio,
+          y - (y - framingOffset(before.overflowY, photo.cropY)) * ratio);
+        updateSlotFraming(index, false);
+        refreshPhotoEditor(cells(canvas), false);
+        drawSheet();
+      }, { passive: false });
+
+      slot.addEventListener('pointerdown', (event) => {
+        suppressClick = false;
+        if (event.button !== 0 || !slot.hasAttribute('data-pannable') || event.target.closest('.slot-move')) return;
+        const photo = photos[index];
+        const cell = cells(canvas)[index];
+        const layout = photoLayout(photo, previewImages[index], cell);
+        const bounds = slot.getBoundingClientRect();
+        pan = {
+          id: event.pointerId, photo, layout, startX: event.clientX, startY: event.clientY,
+          x: framingOffset(layout.overflowX, photo.cropX), y: framingOffset(layout.overflowY, photo.cropY),
+          scaleX: cell.width / bounds.width, scaleY: cell.height / bounds.height
+        };
+        slot.setPointerCapture(event.pointerId);
+      });
+      slot.addEventListener('pointermove', (event) => {
+        if (!pan || pan.id !== event.pointerId || photos[index] !== pan.photo || importing || exporting) return;
+        const dx = event.clientX - pan.startX;
+        const dy = event.clientY - pan.startY;
+        if (!suppressClick && Math.hypot(dx, dy) < 3) return;
+        suppressClick = true;
+        slot.setAttribute('data-panning', '');
+        setFramingOffset(pan.photo, pan.layout, pan.x + dx * pan.scaleX, pan.y + dy * pan.scaleY);
+        cropX.value = pan.photo.cropX;
+        cropY.value = pan.photo.cropY;
+        drawSheet();
+      });
+      slot.addEventListener('lostpointercapture', () => {
+        pan = null;
+        slot.removeAttribute('data-panning');
+      });
+      for (const type of ['click', 'dblclick']) {
+        slot.addEventListener(type, (event) => {
+          if (!suppressClick) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }, { capture: true });
+      }
+    }
+
     function choosePhotos(index) {
       activeSlot = index;
       fileInput.multiple = index === null;
@@ -608,8 +725,15 @@
       slot.type = 'button';
       slot.className = 'slot';
       const placeholder = document.createElement('span');
+      placeholder.className = 'slot-placeholder';
       placeholder.innerHTML = '<b aria-hidden="true">+</b>Add photo ' + position;
-      slot.append(placeholder);
+      const moveHandle = document.createElement('span');
+      moveHandle.className = 'slot-move';
+      moveHandle.title = 'Drag to move to another slot';
+      moveHandle.setAttribute('aria-hidden', 'true');
+      moveHandle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3m-9-9-3 3 3 3m12-6 3 3-3 3"/></svg>';
+      slot.append(placeholder, moveHandle);
+      allowSlotFraming(slot, index);
       slot.addEventListener('click', () => selectSlot(index));
       slot.addEventListener('dblclick', (event) => {
         if (!previewImages[index]) return;
@@ -673,7 +797,7 @@
       });
       row.append(number, filename, move, rotate, remove);
       document.getElementById('photo-list').append(row);
-      return { slot, placeholder, filename, name, shape, move, rotate, remove };
+      return { slot, placeholder, moveHandle, filename, name, shape, move, rotate, remove };
     });
 
     function selectSlot(index) {
@@ -718,7 +842,8 @@
       const height = turns % 2 ? image.naturalWidth : image.naturalHeight;
       const fitScale = containScale(cell, width, height);
       const empty = Math.max(0, 1 - (width * fitScale / cell.width) * (height * fitScale / cell.height));
-      const scale = photo.crop ? Math.max(cell.width / width, cell.height / height) : fitScale;
+      const base = photo.crop ? Math.max(cell.width / width, cell.height / height) : fitScale;
+      const scale = base * (photo.zoom ?? 1);
       const overflowX = Math.max(0, width * scale - cell.width);
       const overflowY = Math.max(0, height * scale - cell.height);
       return { turns, scale, empty, overflowX, overflowY };
@@ -733,23 +858,21 @@
     function drawPhoto(context, cell, photo, image) {
       const { naturalWidth: width, naturalHeight: height } = image;
       const { turns, scale, overflowX, overflowY } = photoLayout(photo, image, cell);
-      const offsetX = overflowX * (photo.cropX ?? 0) / 200;
-      const offsetY = overflowY * (photo.cropY ?? 0) / 200;
+      const offsetX = framingOffset(overflowX, photo.cropX);
+      const offsetY = framingOffset(overflowY, photo.cropY);
       const orientedWidth = turns % 2 ? height : width;
       const orientedHeight = turns % 2 ? width : height;
       const scaledWidth = Math.ceil(orientedWidth * scale - 1e-8);
       const scaledHeight = Math.ceil(orientedHeight * scale - 1e-8);
       // A one-pixel difference from fitting to the raster should not create a visible seam.
-      const drawWidth = photo.crop ? Math.max(cell.width, scaledWidth)
-        : cell.width - scaledWidth <= 1 ? cell.width : scaledWidth;
-      const drawHeight = photo.crop ? Math.max(cell.height, scaledHeight)
-        : cell.height - scaledHeight <= 1 ? cell.height : scaledHeight;
+      const drawWidth = Math.abs(cell.width - scaledWidth) <= 1 ? cell.width : scaledWidth;
+      const drawHeight = Math.abs(cell.height - scaledHeight) <= 1 ? cell.height : scaledHeight;
       const imageWidth = turns % 2 ? drawHeight : drawWidth;
       const imageHeight = turns % 2 ? drawWidth : drawHeight;
       const x = Math.round((cell.width - drawWidth) / 2 + offsetX);
       const y = Math.round((cell.height - drawHeight) / 2 + offsetY);
       context.save();
-      if (photo.crop) {
+      if (photo.crop || (photo.zoom ?? 1) > 1) {
         context.beginPath();
         context.rect(cell.x, cell.y, cell.width, cell.height);
         context.clip();
@@ -823,6 +946,10 @@
       photoFit.value = photo.crop ? 'crop' : 'whole';
       cropX.value = photo.cropX ?? 0;
       cropY.value = photo.cropY ?? 0;
+      const zoom = photo.zoom ?? 1;
+      zoomControls.hidden = zoom === 1;
+      photoZoom.textContent = 'Zoom ' + Math.round(100 * zoom) + '%';
+      resetZoom.disabled = busy;
       document.getElementById('horizontal-crop').hidden = overflowX < 0.5;
       document.getElementById('vertical-crop').hidden = overflowY < 0.5;
       photoFit.disabled = replacePhoto.disabled = cropX.disabled = cropY.disabled = busy;
@@ -883,9 +1010,11 @@
     function refresh() {
       const busy = importing || exporting;
       const layout = cells(canvas);
+      openProject.disabled = busy;
+      saveProject.disabled = busy || !(manualPhotos.some(Boolean) || batch);
       const hasSelection = selectedPhoto !== null && Boolean(previewImages[selectedPhoto]);
       slotsContainer.classList.toggle('has-selection', hasSelection);
-      previewHint.textContent = hasSelection ? `Photo ${selectedPhoto + 1} selected. Click the gray area to deselect.`
+      previewHint.textContent = hasSelection ? 'Scroll over the selected photo to zoom. Drag to pan, or drag its corner handle to move it.'
         : previewImages.some(Boolean) ? 'Click to edit, double-click to review, or drag to rearrange.'
           : 'Click a slot to add one photo, or use Add photos.';
       slotControls.forEach(({ slot, placeholder, filename, name, shape, move, rotate, remove }, index) => {
@@ -903,7 +1032,7 @@
         else slot.removeAttribute('aria-pressed');
         slot.title = photo?.name ?? '';
         filename.disabled = slot.disabled = busy;
-        slot.draggable = Boolean(image) && !busy;
+        updateSlotFraming(index, busy);
         const units = photo?.units ?? quarterUnits;
         const priority = priorityTiers.find((tier) => tier.units === units);
         name.textContent = photo ? photo.name + (batch && units !== quarterUnits ? ' · ' + priority.label : '')
@@ -940,7 +1069,8 @@
       groupPicker.value = groupIndex;
       for (const control of settingsControls) control.disabled = exporting;
       exportButton.textContent = batch
-        ? (batch.directory ? 'Export all groups to folder' : 'Download all groups as ZIP')
+        ? (batch.directory || (batch.chooseOutput && nativeFolderAccess)
+          ? 'Export all groups to folder' : 'Download all groups as ZIP')
         : 'Download print JPEG';
       const pendingPriorities = batch?.groups.some((group, groupNumber) =>
         group.some((photo, index) => photo && (photo.units ?? quarterUnits) !== layoutFor(groupNumber)[index].units));
@@ -1561,7 +1691,10 @@
           : units);
         const outlier = separateShapes.checked && Math.min(...costs) >= units * mismatchThreshold;
         entries.push({ photo, units, costs, separate: outlier });
-        if (outlier) photo.crop = false;
+        if (outlier) {
+          photo.crop = false;
+          photo.zoom = 1;
+        }
       }
       const packed = keepPhotoOrder.checked ? packInOrder(entries) : [
         ...packPrints(entries.filter((entry) => !entry.separate)),
@@ -1671,6 +1804,101 @@
       setTimeout(() => URL.revokeObjectURL(source), 30_000);
     }
 
+    async function saveCurrentProject() {
+      if (importing || exporting) return;
+      const entries = [];
+      function recordGroup(group) {
+        return group.map((photo) => photo ? entries.push(photo) - 1 : null);
+      }
+      const manual = recordGroup(manualPhotos);
+      const folder = batch ? {
+        name: batch.name, groups: batch.groups.map(recordGroup),
+        layouts: batch.layouts, sizes: batch.sizes?.map(({ choice }) => choice)
+      } : null;
+      const settings = {
+        size: sharedSizeChoice,
+        width: printWidth.validity.valid && printWidth.valueAsNumber || standardSizes[0].width,
+        height: printHeight.validity.valid && printHeight.valueAsNumber || standardSizes[0].height,
+        gap, border: borderStyle.value, order: folderOrder.value,
+        keepOrder: keepPhotoOrder.checked, separate: separateShapes.checked
+      };
+      const view = {
+        group: groupIndex, photo: selectedPhoto, review: reviewing, actualSize: reviewAtSize,
+        printActualSize: document.getElementById('actual-size').getAttribute('aria-pressed') === 'true'
+      };
+      exporting = true;
+      refresh();
+      try {
+        const photos = [];
+        const sources = [];
+        for (const [index, photo] of entries.entries()) {
+          projectStatus.textContent = `Saving photo ${index + 1} of ${entries.length}…`;
+          const file = photo.file ?? await photo.handle.getFile();
+          sources.push(file);
+          photos.push({
+            name: photo.name, bytes: file.size, type: file.type, lastModified: file.lastModified,
+            turns: photo.turns ?? null, units: photo.units ?? quarterUnits, crop: Boolean(photo.crop),
+            cropX: photo.cropX ?? 0, cropY: photo.cropY ?? 0, zoom: photo.zoom ?? 1,
+            takenAt: photo.takenAt, shape: photo.shape
+          });
+        }
+        const project = packProjectFile({ photos, manual, batch: folder, settings, view }, sources);
+        const name = batch?.name.replace(/[<>:"/\\|?*]/g, '-').trim() || 'four-up';
+        downloadBlob(project, name + '-project.fourup');
+        projectStatus.textContent = 'Project ready. Reopen it with Open project.';
+      } catch (error) {
+        projectStatus.textContent = error instanceof ProjectFileError ? error.message
+          : 'Could not save the project. Make sure the original photos are still available.';
+      } finally {
+        exporting = false;
+        refresh();
+      }
+    }
+
+    async function openSavedProject(file) {
+      if (importing || exporting) return;
+      importing = true;
+      projectStatus.textContent = 'Opening project…';
+      refresh();
+      try {
+        const saved = await readProjectFile(file, standardSizes);
+        // Validate the full file before replacing the current work.
+        if (reviewing) showReviewMode(false);
+        previewCache.clear();
+        cachedPixels = 0;
+        shownReviewImage = null;
+        manualPhotos.splice(0, manualPhotos.length, ...saved.manual);
+        batch = saved.batch;
+        groupIndex = saved.view.group;
+        if (batch) updateGroupPicker();
+        else folderInfo.textContent = '';
+        sharedSizeChoice = saved.settings.size;
+        printWidth.value = saved.settings.width;
+        printHeight.value = saved.settings.height;
+        gapInput.value = saved.settings.gap;
+        gap = saved.settings.gap;
+        borderStyle.value = saved.settings.border;
+        folderOrder.value = saved.settings.order;
+        keepPhotoOrder.checked = saved.settings.keepOrder;
+        separateShapes.checked = saved.settings.separate;
+        reviewAtSize = saved.view.actualSize;
+        reviewActualSize.setAttribute('aria-pressed', reviewAtSize);
+        const actualSize = document.getElementById('actual-size');
+        if ((actualSize.getAttribute('aria-pressed') === 'true') !== saved.view.printActualSize) actualSize.click();
+
+        importing = false;
+        await showGroup(groupIndex, saved.view.photo);
+        if (saved.view.review && saved.view.photo !== null) await enterReview(saved.view.photo);
+        projectStatus.textContent = 'Project opened.';
+        if (batch && reviewItems().some(({ photo }) => photo.shape === undefined)) void scanShapes(batch);
+      } catch (error) {
+        projectStatus.textContent = error instanceof ProjectFileError ? error.message : 'Could not read the project file.';
+      } finally {
+        importing = false;
+        refresh();
+      }
+    }
+
     async function downloadPrint() {
       const sheet = document.createElement('canvas');
       Object.assign(sheet, pixelSize(size));
@@ -1707,12 +1935,22 @@
     }
 
     async function exportBatch() {
-      const { directory, groups, sizes } = batch;
+      const { groups, sizes } = batch;
+      let directory = batch.directory;
       const sheet = document.createElement('canvas');
       const unreadable = [];
       let saved = 0;
       let output;
       try {
+        if (!directory && batch.chooseOutput && nativeFolderAccess) {
+          try {
+            directory = await window.showDirectoryPicker({ mode: 'readwrite' });
+          } catch (error) {
+            if (error.name !== 'AbortError') status.textContent = 'Could not open the output folder. Try choosing it again.';
+            return;
+          }
+          batch.directory = directory;
+        }
         if (directory) {
           if (directory.requestPermission && await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') {
             status.textContent = 'Allow write access to this folder to save the prints.';
@@ -1764,7 +2002,7 @@
           downloadBlob(new Blob(parts, { type: 'application/zip' }), 'grouped-photos.zip');
           status.textContent = `ZIP ready with ${count}. Extract it to get the Grouped photos folder.`;
         } else {
-          status.textContent = `Saved ${count} in ${batch.name} / ${output.name}.`;
+          status.textContent = `Saved ${count} in ${directory.name} / ${output.name}.`;
         }
         if (unreadable.length) {
           const listed = unreadable.slice(0, 5).join(', ');
@@ -1773,7 +2011,7 @@
         }
       } catch {
         if (directory) {
-          const location = output ? ` in ${batch.name} / ${output.name}` : '';
+          const location = output ? ` in ${directory.name} / ${output.name}` : '';
           status.textContent = `Export stopped. Saved ${saved} of ${groups.length} prints${location}. Check folder access and free space, then try again.`;
         } else {
           status.textContent = 'Could not create the ZIP. Try exporting again.';
@@ -1897,6 +2135,17 @@
       }
     });
     replacePhoto.addEventListener('click', () => choosePhotos(selectedPhoto));
+    resetZoom.addEventListener('click', () => {
+      photos[selectedPhoto].zoom = 1;
+      refresh();
+    });
+    saveProject.addEventListener('click', () => void saveCurrentProject());
+    openProject.addEventListener('click', () => projectInput.click());
+    projectInput.addEventListener('change', () => {
+      const file = projectInput.files[0];
+      projectInput.value = '';
+      if (file) void openSavedProject(file);
+    });
     photoFit.addEventListener('input', () => {
       photos[selectedPhoto].crop = photoFit.value === 'crop';
       refresh();
