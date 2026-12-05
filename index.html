@@ -219,10 +219,11 @@
               <button type="button" id="optimize" title="Pack by priority and print size">Pack prints</button>
             </div>
             <div class="packing-preferences">
+              <label class="packing-option"><input type="checkbox" id="keep-photo-order" checked> Keep photo order</label>
               <label class="packing-option"><input type="checkbox" id="separate-shapes"> Separate mismatches</label>
               <details class="packing-help">
-                <summary aria-label="About separating mismatches">?</summary>
-                <p class="hint">When packing, photos that need extra white space go on separate prints and stay uncropped.</p>
+                <summary aria-label="About packing options">?</summary>
+                <p class="hint">Keeping photo order follows Folder order from one print to the next. Turn it off to use fewer sheets when priorities are mixed. Separating mismatches keeps them uncropped on their own prints.</p>
               </details>
             </div>
           </div>
@@ -359,6 +360,7 @@
     const optimizeButton = document.getElementById('optimize');
     const packingTools = document.getElementById('packing-tools');
     const packingNote = document.getElementById('packing-note');
+    const keepPhotoOrder = document.getElementById('keep-photo-order');
     const separateShapes = document.getElementById('separate-shapes');
     const previousPhoto = document.getElementById('previous-photo');
     const nextPhoto = document.getElementById('next-photo');
@@ -756,6 +758,7 @@
       photoNav.hidden = !batch;
       openReview.disabled = optimizeButton.disabled;
       separateShapes.disabled = busy;
+      keepPhotoOrder.disabled = busy;
       previousPhoto.disabled = nextPhoto.disabled = optimizeButton.disabled;
       manualMode.disabled = groupPicker.disabled = busy;
       manualMode.hidden = groupNav.hidden = groupInfo.hidden = !batch;
@@ -1130,6 +1133,9 @@
       updateGroupPicker();
       importing = false;
       await showGroup(0);
+      if (batch.layouts && keepPhotoOrder.checked) {
+        status.textContent = 'Prints reordered. Pack again to apply the new order within each print.';
+      }
     }
 
     async function readNativeFolder(getDirectory) {
@@ -1364,11 +1370,10 @@
     }
 
     async function optimizeGroups() {
-      const sourcePhotos = batch.groups.flat().filter(Boolean);
-      const regular = [];
-      const mismatched = [];
       importing = true;
       refresh();
+      const sourcePhotos = await orderPhotos(batch.groups.flat().filter(Boolean));
+      const entries = [];
       for (const [index, photo] of sourcePhotos.entries()) {
         status.textContent = `Checking photo ${index + 1} of ${sourcePhotos.length}…`;
         const shape = await readShape(photo);
@@ -1378,10 +1383,13 @@
           ? photoLayout(photo, shape, cells(pixelSize(format), layout)[0]).empty * units
           : units);
         const outlier = separateShapes.checked && Math.min(...costs) >= units * mismatchThreshold;
-        (outlier ? mismatched : regular).push({ photo, units, costs });
+        entries.push({ photo, units, costs, separate: outlier });
         if (outlier) photo.crop = false;
       }
-      const packed = [...packPrints(regular), ...packPrints(mismatched)];
+      const packed = keepPhotoOrder.checked ? packInOrder(entries) : [
+        ...packPrints(entries.filter((entry) => !entry.separate)),
+        ...packPrints(entries.filter((entry) => entry.separate))
+      ];
       batch.groups = packed.map((print) => print.photos);
       batch.layouts = packed.map((print) => print.layout);
       batch.sizes = packed.map((print) => {

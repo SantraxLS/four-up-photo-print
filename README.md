@@ -36,7 +36,7 @@ Use **Actual size** in the preview to estimate how big the print will look. For 
 1. **Drop one photo folder** onto the app or open it with the folder picker. Photos in that folder are sorted by capture date by default. Choose **Filename** to sort by name. When capture metadata is missing, the app uses the file's modified time.
 2. Browse the initial groups and edit any photo. **Next mismatched photo** jumps to photos with extra white space in their slot. Empty spots in incomplete groups print white.
 3. For mixed sizes, open **Review priorities**. Press **1** for full, **2** for half, **3** for quarter, or **4** for eighth to assign a priority and advance. Quarter is the default.
-4. Choose **Pack prints**. The app fits the assigned sizes onto sheets and chooses Digital or Classic for each print. Turn on **Separate mismatches** to keep photos that still need extra white space on separate prints and fit them whole.
+4. Choose **Pack prints**. **Keep photo order** follows the selected **Folder order** across and within prints. Turn it off when using fewer sheets matters more than sequence. The app still chooses Digital or Classic for each print. **Separate mismatches** keeps photos that need extra white space on their own prints and fits them whole.
 5. In Chrome or Edge, choose **Export all groups to folder** and allow write access if prompted. In Firefox or Safari, choose **Download all groups as ZIP** and extract it. Both export methods put the same JPEGs in a **Grouped photos** folder and keep your originals intact.
 
 ## Photos and browser support

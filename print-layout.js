@@ -9,18 +9,79 @@ const priorityTiers = [
 const quarterUnits = 2;
 const quarterLayout = makeSlotLayout([2, 2, 2, 2]);
 
+function printSlot(units, column, row) {
+  const columns = units >= 4 ? 2 : 1;
+  return { units, column, row, columns, rows: units / columns };
+}
+
 function makeSlotLayout(unitsPerPhoto) {
   let start = 0;
   return unitsPerPhoto.map((units) => {
     const column = Math.floor(start % 4 / 2);
     const row = Math.floor(start / 4) * 2 + start % 2;
     start += units;
-    return {
-      units, column, row,
-      columns: units >= 4 ? 2 : 1,
-      rows: units >= 2 ? units / (units >= 4 ? 2 : 1) : 1
-    };
+    return printSlot(units, column, row);
   });
+}
+
+function alignedSlots(units) {
+  const { columns, rows } = printSlot(units, 0, 0);
+  const candidates = [];
+  for (let row = 0; row < 4; row += rows) {
+    for (let column = 0; column < 2; column += columns) {
+      let mask = 0;
+      for (let y = row; y < row + rows; y++) {
+        for (let x = column; x < column + columns; x++) mask |= 1 << (y * 2 + x);
+      }
+      candidates.push({ mask, position: row * 2 + column, slot: printSlot(units, column, row) });
+    }
+  }
+  return candidates;
+}
+
+const slotsByPriority = new Map(priorityTiers.map(({ units }) => [units, alignedSlots(units)]));
+
+function packInOrder(entries) {
+  const prints = [];
+  let placements = [];
+  let occupied = 0;
+  let lastPosition = -1;
+  let separate;
+
+  function finishSheet() {
+    if (!placements.length) return;
+    for (const slots of slotsByPriority.values()) {
+      for (const candidate of slots) {
+        if (occupied & candidate.mask) continue;
+        placements.push({ candidate, photo: null });
+        occupied |= candidate.mask;
+      }
+    }
+    placements.sort((a, b) => a.candidate.position - b.candidate.position);
+    prints.push({
+      photos: placements.map(({ photo }) => photo),
+      layout: placements.map(({ candidate }) => candidate.slot)
+    });
+    placements = [];
+    occupied = 0;
+    lastPosition = -1;
+  }
+
+  for (const entry of entries) {
+    const candidates = slotsByPriority.get(entry.units);
+    if (separate !== entry.separate) finishSheet();
+    let next = candidates.find(({ mask, position }) => !(occupied & mask) && position > lastPosition);
+    if (!next) {
+      finishSheet();
+      next = candidates[0];
+    }
+    placements.push({ candidate: next, photo: entry.photo });
+    occupied |= next.mask;
+    lastPosition = next.position;
+    separate = entry.separate;
+  }
+  finishSheet();
+  return prints;
 }
 
 function slotPixels(sheet, layout, gapPixels, framed) {
