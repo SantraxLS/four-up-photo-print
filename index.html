@@ -67,9 +67,16 @@
     .photo-stage { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: max(320px, calc(100dvh - 196px)); background: #242621; color: white; border-radius: 8px; overflow: hidden; }
     .photo-stage[hidden], .photo-stage canvas[hidden] { display: none; }
     .photo-stage canvas { width: 100%; height: 100%; object-fit: contain; }
+    .photo-stage canvas[draggable=true], .review-slot[draggable=true] { cursor: grab; }
+    .review-slot { position: absolute; display: grid; place-items: center; border: 1px dashed #b3b7aa; color: var(--muted); font-size: .75rem; }
+    .review-slot[hidden] { display: none; }
+    .review-slot[data-filled] { border: 0; }
+    .review-drop-over { outline: 2px solid #34764a; outline-offset: -2px; background: rgb(71 114 77 / 15%); }
+    .review-slot span { padding: 2px 6px; background: #fffefa; border-radius: 4px; pointer-events: none; }
     #review-tools h2 { margin: 0; }
     #review-tools button { padding: 6px 10px; }
     #review-tools .priority-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 16px 0 8px; }
+    #review-tools .priority-buttons[hidden] { display: none; }
     #review-tools .photo-navigation { margin-top: 16px; }
     #review-filename { margin-top: 16px; overflow-wrap: anywhere; }
     #review-priority { margin-top: 7px; }
@@ -164,7 +171,14 @@
             <button type="button" id="actual-size" aria-pressed="false">Actual size</button>
           </div>
         </figcaption>
-        <figcaption id="review-caption" hidden><strong>Photo review</strong><span id="review-position"></span></figcaption>
+        <figcaption id="review-caption" hidden>
+          <strong>Photo review</strong>
+          <div class="preview-actions">
+            <span id="review-size-label" hidden></span>
+            <span id="review-position"></span>
+            <button type="button" id="review-actual-size" aria-pressed="false">Actual size</button>
+          </div>
+        </figcaption>
         <div id="calibration-area"><details class="calibration" id="print-calibration" hidden>
           <summary>Calibrate screen scale</summary>
           <p class="hint" id="scale-status"></p>
@@ -188,6 +202,12 @@
         <div class="photo-stage" id="photo-stage" hidden>
           <canvas id="review-image" hidden></canvas>
           <p id="review-empty"></p>
+        </div>
+        <div class="sheet-scroll" id="review-print-preview" data-actual-size hidden>
+          <div class="sheet">
+            <canvas id="review-sheet" aria-label="Actual-size priority print preview"></canvas>
+            <div class="slots" id="review-slots"></div>
+          </div>
         </div>
       </figure>
       <section class="controls" id="print-tools" aria-labelledby="photos-heading">
@@ -238,12 +258,10 @@
         <button class="upload" id="upload" type="button">Add photos</button>
         <input id="files" type="file" accept="image/*,.heic,.heif" multiple hidden>
         <input id="folder-files" type="file" webkitdirectory multiple hidden>
-        <div id="print-mismatch">
-          <div class="review-bar" id="mismatch-tools">
-            <button class="review" id="review-shapes" type="button" aria-describedby="mismatch-count mismatch-progress">Next mismatched photo</button>
-            <span class="counter" id="mismatch-count">0/0</span>
-            <span class="counter" id="mismatch-progress" hidden></span>
-          </div>
+        <div class="review-bar" id="mismatch-tools">
+          <button class="review" id="review-shapes" type="button" aria-describedby="mismatch-count mismatch-progress">Next mismatched photo</button>
+          <span class="counter" id="mismatch-count">0/0</span>
+          <span class="counter" id="mismatch-progress" hidden></span>
         </div>
         <div class="photo-editor" id="photo-editor" hidden>
           <div class="editor-header">
@@ -310,13 +328,11 @@
         <p id="review-filename" aria-live="polite"></p>
         <p class="hint" id="review-priority"></p>
         <div class="priority-buttons" id="review-priority-buttons" role="group" aria-label="Assign priority and advance"></div>
-        <p class="hint">Press 1–4 or choose a size to assign it and advance.</p>
+        <p class="hint" id="review-instructions">Press 1–4 or click a size to assign and advance. Drag to a size to stay on this photo.</p>
         <div class="photo-navigation">
-          <button type="button" id="raise-priority">Raise priority</button>
           <button type="button" id="review-previous">Previous</button>
           <button type="button" id="review-next">Next</button>
         </div>
-        <div id="large-mismatch"></div>
         <p class="hint" id="review-note" role="status"></p>
       </section>
     </div>
@@ -372,12 +388,19 @@
     const closeReview = document.getElementById('close-review');
     const reviewNext = document.getElementById('review-next');
     const reviewPrevious = document.getElementById('review-previous');
-    const raisePriority = document.getElementById('raise-priority');
     const reviewImage = document.getElementById('review-image');
     const reviewEmpty = document.getElementById('review-empty');
     const reviewNote = document.getElementById('review-note');
-    const printOnly = ['print-caption', 'print-preview', 'calibration-area', 'preview-hint', 'print-tools'].map((id) => document.getElementById(id));
-    const reviewOnly = ['review-caption', 'photo-stage', 'review-tools'].map((id) => document.getElementById(id));
+    const photoStage = document.getElementById('photo-stage');
+    const reviewPrint = document.getElementById('review-print-preview');
+    const reviewSheet = document.getElementById('review-sheet');
+    const reviewContext = reviewSheet.getContext('2d', { alpha: false });
+    const reviewActualSize = document.getElementById('review-actual-size');
+    const reviewPriorityControls = document.getElementById('review-priority-buttons');
+    const reviewFractionLayout = makeSlotLayout([4, 2, 1, 1]);
+    const reviewFullLayout = makeSlotLayout([8]);
+    const printOnly = ['print-caption', 'print-preview', 'preview-hint', 'print-tools'].map((id) => document.getElementById(id));
+    const reviewOnly = ['review-caption', 'review-tools'].map((id) => document.getElementById(id));
     const photoEditor = document.getElementById('photo-editor');
     const photoFit = document.getElementById('photo-fit');
     const replacePhoto = document.getElementById('replace-photo');
@@ -420,6 +443,9 @@
     let importing = false;
     let exporting = false;
     let reviewing = false;
+    let reviewAtSize = false;
+    let reviewDragPhoto = null;
+    let reviewSlotIndex = null;
     let shownReviewImage = null;
 
     function makePriorityButtons(container) {
@@ -435,7 +461,59 @@
     }
 
     const priorityButtons = makePriorityButtons(document.getElementById('priority-buttons'));
-    const largePriorityButtons = makePriorityButtons(document.getElementById('review-priority-buttons'));
+    const largePriorityButtons = makePriorityButtons(reviewPriorityControls);
+
+    function allowReviewDrag(element) {
+      element.addEventListener('dragstart', (event) => {
+        const photo = photos[selectedPhoto];
+        if (!reviewing || !batch || !photo || importing || exporting) {
+          event.preventDefault();
+          return;
+        }
+        reviewDragPhoto = photo;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('application/x-four-up-priority-review', photo.name);
+      });
+      element.addEventListener('dragend', () => {
+        reviewDragPhoto = null;
+        document.querySelectorAll('.review-drop-over').forEach((target) => target.classList.remove('review-drop-over'));
+      });
+    }
+
+    function allowPriorityDrop(element, getUnits, slotIndex = null) {
+      element.addEventListener('dragover', (event) => {
+        if (!reviewDragPhoto || reviewDragPhoto !== photos[selectedPhoto]) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        element.classList.add('review-drop-over');
+      });
+      element.addEventListener('dragleave', () => element.classList.remove('review-drop-over'));
+      element.addEventListener('drop', (event) => {
+        element.classList.remove('review-drop-over');
+        if (!reviewDragPhoto || reviewDragPhoto !== photos[selectedPhoto]) return;
+        event.preventDefault();
+        reviewDragPhoto.units = getUnits();
+        reviewDragPhoto = null;
+        reviewSlotIndex = slotIndex;
+        refresh();
+      });
+    }
+
+    allowReviewDrag(reviewImage);
+    largePriorityButtons.forEach((button, index) => {
+      allowPriorityDrop(button, () => priorityTiers[index].units);
+    });
+
+    const reviewSlots = reviewFractionLayout.map((_, index) => {
+      const target = document.createElement('div');
+      target.className = 'review-slot';
+      const label = document.createElement('span');
+      target.append(label);
+      document.getElementById('review-slots').append(target);
+      allowReviewDrag(target);
+      allowPriorityDrop(target, () => Number(target.dataset.units), index);
+      return { target, label };
+    });
 
     function setButtonIcon(button, icon, label) {
       button.classList.add('icon-button');
@@ -498,6 +576,11 @@
       placeholder.innerHTML = '<b aria-hidden="true">+</b>Add photo ' + position;
       slot.append(placeholder);
       slot.addEventListener('click', () => selectSlot(index));
+      slot.addEventListener('dblclick', (event) => {
+        if (!previewImages[index]) return;
+        event.preventDefault();
+        void enterReview(index);
+      });
       slot.addEventListener('dragstart', (event) => {
         if (!photos[index] || importing || exporting) {
           event.preventDefault();
@@ -563,9 +646,9 @@
       if (!previewImages[index]) {
         choosePhotos(index);
       } else {
-        selectedPhoto = selectedPhoto === index ? null : index;
+        selectedPhoto = index;
         refresh();
-        if (selectedPhoto !== null && matchMedia('(min-width: 701px)').matches) revealControl(photoEditor);
+        if (matchMedia('(min-width: 701px)').matches) revealControl(photoEditor);
       }
     }
 
@@ -642,19 +725,46 @@
       context.restore();
     }
 
+    function positionSlot({ style }, cell, sheet) {
+      style.left = (cell.x / sheet.width * 100) + '%';
+      style.top = (cell.y / sheet.height * 100) + '%';
+      style.width = (cell.width / sheet.width * 100) + '%';
+      style.height = (cell.height / sheet.height * 100) + '%';
+    }
+
     function drawSheet() {
       const layout = cells(canvas);
-      layout.forEach((cell, index) => {
-        const { style } = slotControls[index].slot;
-        style.left = (cell.x / canvas.width * 100) + '%';
-        style.top = (cell.y / canvas.height * 100) + '%';
-        style.width = (cell.width / canvas.width * 100) + '%';
-        style.height = (cell.height / canvas.height * 100) + '%';
-      });
       clearSheet(canvas, context);
       layout.forEach((cell, index) => {
+        positionSlot(slotControls[index].slot, cell, canvas);
         if (previewImages[index]) drawPhoto(context, cell, photos[index], previewImages[index]);
       });
+    }
+
+    function drawReviewPrint(photo, image, units, format) {
+      const dimensions = pixelSize(format);
+      if (reviewSheet.width !== dimensions.width) reviewSheet.width = dimensions.width;
+      if (reviewSheet.height !== dimensions.height) reviewSheet.height = dimensions.height;
+      const sheetStyle = reviewSheet.parentElement.style;
+      sheetStyle.setProperty('--sheet-ratio', format.width / format.height);
+      sheetStyle.setProperty('--print-width-mm', format.width * 10);
+      const layout = units === 8 ? reviewFullLayout : reviewFractionLayout;
+      const chosen = layout[reviewSlotIndex]?.units === units
+        ? reviewSlotIndex : layout.findIndex((slot) => slot.units === units);
+      const pixelLayout = cells(reviewSheet, layout);
+      clearSheet(reviewSheet, reviewContext);
+      reviewSlots.forEach(({ target, label }, index) => {
+        target.hidden = !layout[index];
+        if (target.hidden) return;
+        const filled = index === chosen;
+        target.dataset.units = layout[index].units;
+        target.toggleAttribute('data-filled', filled);
+        target.draggable = filled && Boolean(batch);
+        label.hidden = filled;
+        label.textContent = priorityTiers.find((tier) => tier.units === layout[index].units).label;
+        positionSlot(target, pixelLayout[index], reviewSheet);
+      });
+      drawPhoto(reviewContext, pixelLayout[chosen], photo, image);
     }
 
     function refreshPhotoEditor(layout, busy) {
@@ -690,15 +800,28 @@
       const priority = priorityTiers.find((tier) => tier.units === (photo?.units ?? quarterUnits));
       document.getElementById('review-position').textContent = `${current + 1} / ${items.length}`;
       document.getElementById('review-filename').textContent = photo?.name ?? '';
-      document.getElementById('review-priority').textContent = photo ? 'Priority · ' + priority.label : '';
-      setPriorityButtons(largePriorityButtons, photo, busy || !image);
+      document.getElementById('review-priority').textContent = batch && photo ? 'Priority · ' + priority.label : '';
+      reviewPriorityControls.hidden = !batch;
+      document.getElementById('review-instructions').hidden = !batch;
+      setPriorityButtons(largePriorityButtons, photo, busy || !image || !batch);
       closeReview.disabled = busy;
-      raisePriority.disabled = busy || !image || priority === priorityTiers[0];
       reviewPrevious.disabled = busy || !neighboringPhoto(-1, items);
       reviewNext.disabled = busy || !neighboringPhoto(1, items);
       reviewImage.hidden = !image;
+      reviewImage.draggable = Boolean(batch && image);
       reviewEmpty.hidden = Boolean(image);
       reviewEmpty.textContent = busy ? 'Loading photo…' : 'Could not open this photo.';
+      const showPrint = reviewAtSize && Boolean(image);
+      photoStage.hidden = showPrint;
+      reviewPrint.hidden = !showPrint;
+      const format = batch?.sizes?.[groupIndex] ?? size;
+      const sizeLabel = document.getElementById('review-size-label');
+      sizeLabel.hidden = !showPrint;
+      sizeLabel.textContent = `${format.width} × ${format.height} cm`;
+      if (showPrint) {
+        drawReviewPrint(photo, image, priority.units, format);
+        return;
+      }
       if (shownReviewImage === image || !image) return;
       shownReviewImage = image;
       reviewImage.width = image.width;
@@ -712,8 +835,8 @@
       const layout = cells(canvas);
       const hasSelection = selectedPhoto !== null && Boolean(previewImages[selectedPhoto]);
       slotsContainer.classList.toggle('has-selection', hasSelection);
-      previewHint.textContent = hasSelection ? `Photo ${selectedPhoto + 1} selected. Click it again to deselect.`
-        : previewImages.some(Boolean) ? 'Click a photo to edit it. Drag photos to rearrange them.'
+      previewHint.textContent = hasSelection ? `Photo ${selectedPhoto + 1} selected. Click the gray area to deselect.`
+        : previewImages.some(Boolean) ? 'Click to edit, double-click to review, or drag to rearrange.'
           : 'Click a slot to add one photo, or use Add photos.';
       slotControls.forEach(({ slot, placeholder, filename, name, shape, move, rotate, remove }, index) => {
         slot.hidden = filename.parentElement.hidden = index >= photos.length;
@@ -1265,9 +1388,8 @@
       );
       const start = selected === -1 ? 0 : selected;
       const layouts = new Map();
-      const feedback = reviewing ? reviewNote : status;
       importing = true;
-      feedback.textContent = 'Checking photo shapes…';
+      status.textContent = 'Checking photo shapes…';
       refresh();
       let match;
       let updated = performance.now();
@@ -1285,12 +1407,12 @@
       }
       importing = false;
       if (!match) {
-        feedback.textContent = 'No photos leave 3% or more of their slot white in Fit whole.';
+        status.textContent = 'No photos leave 3% or more of their slot white in Fit whole.';
         refresh();
         return;
       }
       await selectReviewItem(match);
-      feedback.textContent = 'Selected ' + match.photo.name + '.';
+      status.textContent = 'Selected ' + match.photo.name + '.';
     }
 
     function neighboringPhoto(direction, items = reviewItems()) {
@@ -1309,6 +1431,8 @@
         previewImages = photos.map(() => null);
       }
       selectedPhoto = item.index;
+      reviewSlotIndex = null;
+      reviewDragPhoto = null;
       reviewNote.textContent = '';
       if (!previewImages[selectedPhoto]) {
         importing = true;
@@ -1322,7 +1446,7 @@
     }
 
     async function stepPhoto(direction) {
-      if (!batch || importing || exporting) return false;
+      if ((!batch && !reviewing) || importing || exporting) return false;
       const next = neighboringPhoto(direction);
       if (!next) return false;
       await selectReviewItem(next);
@@ -1333,14 +1457,15 @@
       reviewing = enabled;
       for (const element of printOnly) element.hidden = enabled;
       for (const element of reviewOnly) element.hidden = !enabled;
-      document.getElementById(enabled ? 'large-mismatch' : 'print-mismatch')
-        .append(document.getElementById('mismatch-tools'));
+      photoStage.hidden = !enabled;
+      reviewPrint.hidden = true;
+      document.dispatchEvent(new Event('previewscalechange'));
     }
 
-    async function enterReview() {
-      if (!batch || importing || exporting) return;
+    async function enterReview(index = selectedPhoto) {
+      if (reviewing || importing || exporting) return;
       const items = reviewItems();
-      const selected = items.find((item) => item.groupNumber === groupIndex && item.index === selectedPhoto);
+      const selected = items.find((item) => item.groupNumber === groupIndex && item.index === index);
       const first = selected ?? items.find(({ photo }) => photo.shape !== null) ?? items[0];
       if (!first) return;
       showReviewMode(true);
@@ -1355,7 +1480,8 @@
       reviewImage.width = 1;
       reviewImage.height = 1;
       await showGroup(groupIndex, selectedPhoto);
-      openReview.focus();
+      const focus = batch ? openReview : slotControls[selectedPhoto]?.slot;
+      focus?.focus({ preventScroll: true });
     }
 
     async function assignPriority(units) {
@@ -1610,6 +1736,12 @@
     setButtonIcon(nextPhoto, 'next', 'Next photo');
     setButtonIcon(reviewPrevious, 'previous', 'Previous');
     setButtonIcon(reviewNext, 'next', 'Next');
+    canvas.closest('.preview').addEventListener('click', (event) => {
+      if (reviewing || importing || exporting || selectedPhoto === null
+        || event.target.closest('.sheet, .preview-actions, .calibration')) return;
+      selectedPhoto = null;
+      refresh();
+    });
     document.getElementById('jump-to-settings').addEventListener('click', () => {
       const settings = document.getElementById('settings');
       if (matchMedia('(min-width: 701px)').matches) revealControl(settings);
@@ -1674,30 +1806,36 @@
     optimizeButton.addEventListener('click', optimizeGroups);
     openReview.addEventListener('click', () => void enterReview());
     closeReview.addEventListener('click', () => void exitReview());
-    reviewPrevious.addEventListener('click', () => void stepPhoto(-1));
-    reviewNext.addEventListener('click', () => void stepPhoto(1));
-    raisePriority.addEventListener('click', () => {
-      const photo = photos[selectedPhoto];
-      const index = priorityTiers.findIndex(({ units }) => units === (photo.units ?? quarterUnits));
-      if (index <= 0) return;
-      photo.units = priorityTiers[index - 1].units;
+    reviewActualSize.addEventListener('click', () => {
+      reviewAtSize = !reviewAtSize;
+      reviewActualSize.setAttribute('aria-pressed', reviewAtSize);
+      document.dispatchEvent(new Event('previewscalechange'));
       refresh();
     });
+    reviewPrevious.addEventListener('click', () => void stepPhoto(-1));
+    reviewNext.addEventListener('click', () => void stepPhoto(1));
     previousPhoto.addEventListener('click', () => void stepPhoto(-1));
     nextPhoto.addEventListener('click', () => void stepPhoto(1));
     document.addEventListener('keydown', (event) => {
       if (importing || exporting
         || event.repeat || event.altKey || event.ctrlKey || event.metaKey
         || event.target.closest('input, select, textarea, [contenteditable=true]')) return;
+      const direction = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
       if (reviewing && event.key === 'Escape') {
         event.preventDefault();
         void exitReview();
       } else if (event.key === 'Escape' && selectedPhoto !== null) {
         selectedPhoto = null;
         refresh();
-      } else if (reviewing && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      } else if (reviewing && direction) {
         event.preventDefault();
-        void stepPhoto(event.key === 'ArrowLeft' ? -1 : 1);
+        void stepPhoto(direction);
+      } else if (batch && direction) {
+        const index = groupIndex + direction;
+        if (index >= 0 && index < batch.groups.length) {
+          event.preventDefault();
+          void showGroup(index);
+        }
       } else if (batch && /^[1-4]$/.test(event.key) && previewImages[selectedPhoto]) {
         event.preventDefault();
         void assignPriority(priorityTiers[Number(event.key) - 1].units);

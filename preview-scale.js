@@ -3,6 +3,9 @@
 
   const toggle = document.getElementById('actual-size');
   const preview = document.getElementById('print-preview');
+  const reviewToggle = document.getElementById('review-actual-size');
+  const reviewCaption = document.getElementById('review-caption');
+  const stage = preview.closest('.preview');
   const calibration = document.getElementById('print-calibration');
   const status = document.getElementById('scale-status');
   const diagonal = document.getElementById('diagonal');
@@ -29,8 +32,7 @@
 
   function update() {
     const { profile, pixelsPerMm } = display();
-    preview.style.setProperty('--pixels-per-mm', pixelsPerMm);
-    calibration.style.setProperty('--pixels-per-mm', pixelsPerMm);
+    stage.style.setProperty('--pixels-per-mm', pixelsPerMm);
     status.textContent = profile?.calibrated
       ? 'Calibrated. The line represents 50 mm.'
       : 'Estimated. For a closer match, measure the line with a ruler and enter its length.';
@@ -47,16 +49,23 @@
     update();
   }
 
-  toggle.addEventListener('click', () => {
-    const active = toggle.getAttribute('aria-pressed') === 'false';
-    toggle.setAttribute('aria-pressed', active);
-    preview.toggleAttribute('data-actual-size', active);
+  function showCalibration() {
+    const activeToggle = reviewCaption.hidden ? toggle : reviewToggle;
+    const active = activeToggle.getAttribute('aria-pressed') === 'true';
     calibration.hidden = !active;
     if (active) {
       diagonal.value = display().profile?.diagonal ?? '';
       update();
     }
+  }
+
+  toggle.addEventListener('click', () => {
+    const active = toggle.getAttribute('aria-pressed') === 'false';
+    toggle.setAttribute('aria-pressed', active);
+    preview.toggleAttribute('data-actual-size', active);
+    showCalibration();
   });
+  document.addEventListener('previewscalechange', showCalibration);
   document.getElementById('ruler-form').addEventListener('submit', (event) => {
     event.preventDefault();
     const { profile, pixelsPerMm } = display();

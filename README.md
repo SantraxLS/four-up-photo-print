@@ -18,7 +18,7 @@ If you're browsing the source on GitHub, **Code → Download ZIP** also works. E
 
 ## Make a single print
 
-1. Add four photos. Drag them between slots to rearrange them.
+1. Add four photos. Drag them between slots to rearrange them, double-click a photo to see it larger, or click the gray area to clear the selection.
 2. Choose a print size and border style. **Equal frames** puts half the center gap at the outside edges, so a cut down the center divides the gap evenly. **White cross** puts the gap only between photos.
 3. Select a photo to rotate it, replace it, or change its fit. **Fit whole photo** keeps the entire image. **Fill and crop** fills the slot and gives you a slider to position the crop.
 4. Choose **Download print JPEG**. The app exports at **300 dpi**.
@@ -34,8 +34,8 @@ Use **Actual size** in the preview to estimate how big the print will look. For 
 ## Process a folder
 
 1. **Drop one photo folder** onto the app or open it with the folder picker. Photos in that folder are sorted by capture date by default. Choose **Filename** to sort by name. When capture metadata is missing, the app uses the file's modified time.
-2. Browse the initial groups and edit any photo. **Next mismatched photo** jumps to photos with extra white space in their slot. Empty spots in incomplete groups print white.
-3. For mixed sizes, open **Review priorities**. Press **1** for full, **2** for half, **3** for quarter, or **4** for eighth to assign a priority and advance. Quarter is the default.
+2. Use **←** and **→** to browse groups in print view. **Next mismatched photo** jumps to photos with extra white space in their slot. Empty spots in incomplete groups print white.
+3. For mixed sizes, open **Review priorities** or double-click a photo. Press **1** for full, **2** for half, **3** for quarter, or **4** for eighth to assign a priority and advance. Quarter is the default. Choose **Actual size** to see how much of a print the photo fills. Drag the photo onto another slot or a priority button to resize it and stay on that photo.
 4. Choose **Pack prints**. **Keep photo order** follows the selected **Folder order** across and within prints. Turn it off when using fewer sheets matters more than sequence. The app still chooses Digital or Classic for each print. **Separate mismatches** keeps photos that need extra white space on their own prints and fits them whole.
 5. In Chrome or Edge, choose **Export all groups to folder** and allow write access if prompted. In Firefox or Safari, choose **Download all groups as ZIP** and extract it. Both export methods put the same JPEGs in a **Grouped photos** folder and keep your originals intact.
 
