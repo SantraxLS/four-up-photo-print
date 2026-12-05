@@ -64,6 +64,7 @@
     toggle.setAttribute('aria-pressed', active);
     preview.toggleAttribute('data-actual-size', active);
     showCalibration();
+    document.dispatchEvent(new Event('printscalechange'));
   });
   document.addEventListener('previewscalechange', showCalibration);
   document.getElementById('ruler-form').addEventListener('submit', (event) => {

@@ -33,7 +33,9 @@ Use **Actual size** in the preview to estimate how big the print will look. For 
 
 ## Save and resume
 
-Choose **Save project** to download a `.fourup` file with your original photos, edits, print settings, groups, and current view. Save before closing the app or replacing an offline copy. In the new version, choose **Open project** and select that file. You can reopen it on a different computer without finding the original photo folder.
+The app autosaves your current workspace, including the photos, in your browser on this device. Reopen it in the same browser and profile to resume. Clearing the app's site data removes that local copy.
+
+Choose **Save project** to download a `.fourup` file with your original photos, edits, print settings, groups, and current view. Use this file as a backup, when moving between computers or browsers, or before replacing an offline copy. In the new copy, choose **Open project** and select the file.
 
 For restored folder projects, Chrome and Edge ask where to save the prints on the first export. Firefox and Safari download the usual ZIP. Keep your `.fourup` file somewhere you control, since it includes copies of the original photos.
 
@@ -54,4 +56,4 @@ For restored folder projects, Chrome and Edge ask where to save the prints on th
 
 ## Project files
 
-Open `index.html` to run the app locally. `print-layout.js` handles layout and packing, `photo-metadata.js` reads capture dates, `preview-scale.js` handles screen calibration, and `project-files.js` saves and opens portable projects. The offline dependencies and their notices are in [vendor](vendor/README.txt).
+Open `index.html` to run the app locally. `print-layout.js` handles layout and packing, `photo-metadata.js` reads capture dates, `preview-scale.js` handles screen calibration, `project-files.js` handles portable projects, and `autosave.js` stores the local working copy. See [vendor](vendor/README.txt) for offline dependencies and their notices.

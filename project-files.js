@@ -28,21 +28,29 @@ async function readProjectFile(file, formats) {
   const payload = projectHeaderSize + length;
   requireProject(length > 0 && length <= maxManifestSize && payload <= file.size);
   const manifest = JSON.parse(await file.slice(projectHeaderSize, payload).text());
-  requireProject(manifest?.version === 1, 'This project version is unsupported. Try a newer copy of the app.');
-  const { settings, view } = manifest;
-  validateProjectSettings(settings, formats);
-  requireProject(Array.isArray(manifest.photos));
-
+  requireProject(Array.isArray(manifest?.photos));
   let offset = payload;
-  const instances = manifest.photos.map((descriptor) => {
-    const { name, bytes, type, lastModified, ...details } = descriptor;
+  const sources = manifest.photos.map(({ name, bytes, type, lastModified }) => {
     requireProject(typeof name === 'string' && name.length > 0 && Number.isSafeInteger(bytes) && bytes >= 0
       && bytes <= file.size - offset && typeof type === 'string' && Number.isFinite(lastModified));
     const source = new File([file.slice(offset, offset + bytes)], name, { type, lastModified });
     offset += bytes;
-    return projectPhoto(details, source);
+    return source;
   });
   requireProject(offset === file.size);
+  return restoreProjectManifest(manifest, sources, formats);
+}
+
+function restoreProjectManifest(manifest, sources, formats) {
+  requireProject(manifest?.version === 1, 'This project version is unsupported. Try a newer copy of the app.');
+  const { settings, view, photos } = manifest;
+  validateProjectSettings(settings, formats);
+  requireProject(Array.isArray(photos) && photos.length === sources.length);
+  const instances = photos.map((descriptor, index) => {
+    const file = sources[index];
+    requireProject(file instanceof File && typeof descriptor?.name === 'string' && descriptor.name === file.name);
+    return projectPhoto(descriptor, file);
+  });
 
   const used = new Set();
   function resolveGroup(references, length) {
@@ -78,7 +86,7 @@ async function readProjectFile(file, formats) {
     && typeof view.review === 'boolean' && typeof view.actualSize === 'boolean' && typeof view.printActualSize === 'boolean');
   const group = batch?.groups[view.group] ?? manual;
   requireProject(view.photo === null || (Number.isInteger(view.photo) && group[view.photo]));
-  return { manual, batch, settings, view };
+  return { manual, batch, settings, view, instances };
 }
 
 function projectPhoto({ turns, units, crop, cropX, cropY, zoom, takenAt, shape }, file) {

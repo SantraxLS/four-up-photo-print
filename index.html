@@ -20,8 +20,8 @@
     header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
     .project-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 7px; }
     .project-tools button { padding: 6px 10px; font-size: .86rem; }
-    #project-status { color: var(--muted); font-size: .82rem; max-width: 24em; }
-    #project-status:empty { display: none; }
+    #project-status, #autosave-status { color: var(--muted); font-size: .82rem; max-width: 24em; }
+    #project-status:empty, #autosave-status:empty { display: none; }
     h1 { margin: 0; font: 500 clamp(2rem, 3.4vw, 3rem)/1.1 Georgia, serif; }
     h2 { margin: 0 0 14px; font-size: 1.05rem; }
     p { margin: 0; }
@@ -174,6 +174,7 @@
         <button id="open-project" type="button">Open project</button>
         <button id="save-project" type="button" title="Save photos and edits to a portable .fourup file" disabled>Save project</button>
         <input id="project-file" type="file" accept=".fourup" hidden>
+        <span id="autosave-status"></span>
         <span id="project-status" role="status"></span>
       </div>
     </header>
@@ -371,6 +372,7 @@
   <script src="photo-metadata.js"></script>
   <script src="print-layout.js"></script>
   <script src="project-files.js"></script>
+  <script src="autosave.js"></script>
   <script>
     'use strict';
 
@@ -447,6 +449,7 @@
     const saveProject = document.getElementById('save-project');
     const projectInput = document.getElementById('project-file');
     const projectStatus = document.getElementById('project-status');
+    const autosaveStatus = document.getElementById('autosave-status');
     const standardSizes = [
       { choice: '10.2x13.6', label: 'Digital', width: 10.2, height: 13.6 },
       { choice: '10.2x15.3', label: 'Classic', width: 10.2, height: 15.3 }
@@ -488,6 +491,12 @@
     let reviewDragPhoto = null;
     let reviewSlotIndex = null;
     let shownReviewImage = null;
+    const autosave = createAutosave({
+      capture: captureProject,
+      restore: restoreAutosave,
+      isBusy: () => importing || exporting,
+      notify: (message) => { autosaveStatus.textContent = message; }
+    });
 
     function makePriorityButtons(container) {
       return priorityTiers.map(({ units, label }, index) => {
@@ -634,6 +643,7 @@
         updateSlotFraming(index, false);
         refreshPhotoEditor(cells(canvas), false);
         drawSheet();
+        autosave.schedule(120);
       }, { passive: false });
 
       slot.addEventListener('pointerdown', (event) => {
@@ -661,10 +671,12 @@
         cropX.value = pan.photo.cropX;
         cropY.value = pan.photo.cropY;
         drawSheet();
+        autosave.schedule(120);
       });
       slot.addEventListener('lostpointercapture', () => {
         pan = null;
         slot.removeAttribute('data-panning');
+        if (suppressClick) autosave.schedule();
       });
       for (const type of ['click', 'dblclick']) {
         slot.addEventListener(type, (event) => {
@@ -1101,6 +1113,7 @@
         refreshPhotoEditor(layout, busy);
         drawSheet();
       }
+      autosave.schedule();
     }
 
     function isHeif(file) {
@@ -1804,8 +1817,7 @@
       setTimeout(() => URL.revokeObjectURL(source), 30_000);
     }
 
-    async function saveCurrentProject() {
-      if (importing || exporting) return;
+    function captureProject() {
       const entries = [];
       function recordGroup(group) {
         return group.map((photo) => photo ? entries.push(photo) - 1 : null);
@@ -1826,23 +1838,30 @@
         group: groupIndex, photo: selectedPhoto, review: reviewing, actualSize: reviewAtSize,
         printActualSize: document.getElementById('actual-size').getAttribute('aria-pressed') === 'true'
       };
+      const descriptors = entries.map((photo) => ({
+        name: photo.name, turns: photo.turns ?? null, units: photo.units ?? quarterUnits, crop: Boolean(photo.crop),
+        cropX: photo.cropX ?? 0, cropY: photo.cropY ?? 0, zoom: photo.zoom ?? 1,
+        takenAt: photo.takenAt, shape: photo.shape
+      }));
+      const directory = typeof FileSystemDirectoryHandle !== 'undefined' && batch?.directory instanceof FileSystemDirectoryHandle
+        ? batch.directory : null;
+      return { entries, directory, manifest: { version: 1, photos: descriptors, manual, batch: folder, settings, view } };
+    }
+
+    async function saveCurrentProject() {
+      if (importing || exporting) return;
+      const { entries, manifest } = captureProject();
       exporting = true;
       refresh();
       try {
-        const photos = [];
         const sources = [];
         for (const [index, photo] of entries.entries()) {
           projectStatus.textContent = `Saving photo ${index + 1} of ${entries.length}…`;
           const file = photo.file ?? await photo.handle.getFile();
           sources.push(file);
-          photos.push({
-            name: photo.name, bytes: file.size, type: file.type, lastModified: file.lastModified,
-            turns: photo.turns ?? null, units: photo.units ?? quarterUnits, crop: Boolean(photo.crop),
-            cropX: photo.cropX ?? 0, cropY: photo.cropY ?? 0, zoom: photo.zoom ?? 1,
-            takenAt: photo.takenAt, shape: photo.shape
-          });
+          Object.assign(manifest.photos[index], { bytes: file.size, type: file.type, lastModified: file.lastModified });
         }
-        const project = packProjectFile({ photos, manual, batch: folder, settings, view }, sources);
+        const project = packProjectFile(manifest, sources);
         const name = batch?.name.replace(/[<>:"/\\|?*]/g, '-').trim() || 'four-up';
         downloadBlob(project, name + '-project.fourup');
         projectStatus.textContent = 'Project ready. Reopen it with Open project.';
@@ -1855,6 +1874,44 @@
       }
     }
 
+    async function applySavedProject(saved) {
+      // Validate the full file before replacing the current work.
+      if (reviewing) showReviewMode(false);
+      previewCache.clear();
+      cachedPixels = 0;
+      shownReviewImage = null;
+      manualPhotos.splice(0, manualPhotos.length, ...saved.manual);
+      batch = saved.batch;
+      groupIndex = saved.view.group;
+      if (batch) updateGroupPicker();
+      else folderInfo.textContent = '';
+      sharedSizeChoice = saved.settings.size;
+      printWidth.value = saved.settings.width;
+      printHeight.value = saved.settings.height;
+      gapInput.value = saved.settings.gap;
+      gap = saved.settings.gap;
+      borderStyle.value = saved.settings.border;
+      folderOrder.value = saved.settings.order;
+      keepPhotoOrder.checked = saved.settings.keepOrder;
+      separateShapes.checked = saved.settings.separate;
+      reviewAtSize = saved.view.actualSize;
+      reviewActualSize.setAttribute('aria-pressed', reviewAtSize);
+      const actualSize = document.getElementById('actual-size');
+      if ((actualSize.getAttribute('aria-pressed') === 'true') !== saved.view.printActualSize) actualSize.click();
+
+      importing = false;
+      await showGroup(groupIndex, saved.view.photo);
+      if (saved.view.review && saved.view.photo !== null) await enterReview(saved.view.photo);
+      if (batch && reviewItems().some(({ photo }) => photo.shape === undefined)) void scanShapes(batch);
+    }
+
+    async function restoreAutosave(record, files) {
+      const saved = restoreProjectManifest(record.manifest, files, standardSizes);
+      if (saved.batch && nativeFolderAccess && record.directory) saved.batch.directory = record.directory;
+      await applySavedProject(saved);
+      return saved.instances;
+    }
+
     async function openSavedProject(file) {
       if (importing || exporting) return;
       importing = true;
@@ -1862,35 +1919,8 @@
       refresh();
       try {
         const saved = await readProjectFile(file, standardSizes);
-        // Validate the full file before replacing the current work.
-        if (reviewing) showReviewMode(false);
-        previewCache.clear();
-        cachedPixels = 0;
-        shownReviewImage = null;
-        manualPhotos.splice(0, manualPhotos.length, ...saved.manual);
-        batch = saved.batch;
-        groupIndex = saved.view.group;
-        if (batch) updateGroupPicker();
-        else folderInfo.textContent = '';
-        sharedSizeChoice = saved.settings.size;
-        printWidth.value = saved.settings.width;
-        printHeight.value = saved.settings.height;
-        gapInput.value = saved.settings.gap;
-        gap = saved.settings.gap;
-        borderStyle.value = saved.settings.border;
-        folderOrder.value = saved.settings.order;
-        keepPhotoOrder.checked = saved.settings.keepOrder;
-        separateShapes.checked = saved.settings.separate;
-        reviewAtSize = saved.view.actualSize;
-        reviewActualSize.setAttribute('aria-pressed', reviewAtSize);
-        const actualSize = document.getElementById('actual-size');
-        if ((actualSize.getAttribute('aria-pressed') === 'true') !== saved.view.printActualSize) actualSize.click();
-
-        importing = false;
-        await showGroup(groupIndex, saved.view.photo);
-        if (saved.view.review && saved.view.photo !== null) await enterReview(saved.view.photo);
+        await applySavedProject(saved);
         projectStatus.textContent = 'Project opened.';
-        if (batch && reviewItems().some(({ photo }) => photo.shape === undefined)) void scanShapes(batch);
       } catch (error) {
         projectStatus.textContent = error instanceof ProjectFileError ? error.message : 'Could not read the project file.';
       } finally {
@@ -2082,7 +2112,10 @@
         status.textContent = 'Drop one photo folder, or use Open photo folder.';
       }
     });
-    folderOrder.addEventListener('change', () => void reorderFolder());
+    folderOrder.addEventListener('change', () => {
+      void reorderFolder();
+      autosave.schedule();
+    });
     manualMode.addEventListener('click', () => {
       batch = null;
       folderInfo.textContent = '';
@@ -2146,6 +2179,10 @@
       projectInput.value = '';
       if (file) void openSavedProject(file);
     });
+    document.addEventListener('printscalechange', () => autosave.schedule());
+    for (const option of [keepPhotoOrder, separateShapes]) {
+      option.addEventListener('change', () => autosave.schedule());
+    }
     photoFit.addEventListener('input', () => {
       photos[selectedPhoto].crop = photoFit.value === 'crop';
       refresh();
@@ -2154,6 +2191,7 @@
       control.addEventListener('input', () => {
         photos[selectedPhoto][axis] = control.valueAsNumber;
         drawSheet();
+        autosave.schedule(120);
       });
     }
     for (const control of settingsControls) {
@@ -2189,7 +2227,13 @@
       }
     });
     if (!folderSupported) folderInfo.textContent = 'This browser supports individual photos. Try a current desktop browser for folders.';
+    importing = true;
     updateSettings();
+    document.addEventListener('DOMContentLoaded', async () => {
+      await autosave.initialize();
+      importing = false;
+      refresh();
+    }, { once: true });
   </script>
   <script src="preview-scale.js"></script>
 </body>
