@@ -29,15 +29,18 @@
     .workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(315px, 28vw, 420px); gap: 18px; align-items: start; }
     .preview, .controls { border: 1px solid var(--border); border-radius: 16px; }
     .preview { margin: 0; background: #eae9e1; padding: 24px; }
-    .preview figcaption { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 18px; font-size: .88rem; }
-    .preview figcaption[hidden] { display: none; }
+    .preview figcaption { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 18px; font-size: .88rem; }
+    .preview-mode { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: #f7f6f1; }
+    .preview-mode button { padding: 5px 8px; white-space: nowrap; border: 1px solid transparent; border-radius: 5px; background: transparent; font-size: .82rem; font-weight: 600; }
+    .preview-mode button[aria-pressed=true] { border-color: #b7c5b6; background: #e4ecdf; }
     .preview figcaption span { color: var(--muted); }
     .preview .hint { margin-top: 14px; }
     .sheet { position: relative; width: min(100%, calc(max(300px, 100dvh - 235px) * var(--sheet-ratio, .75))); margin: auto; background: white; box-shadow: 0 3px 16px #22251c26; }
     .sheet-scroll[data-actual-size] { overflow: auto; max-height: max(300px, calc(100dvh - 210px)); padding: 8px; }
     .sheet-scroll[data-actual-size] .sheet { width: calc(var(--print-width-mm) * var(--pixels-per-mm, 3.77953) * 1px); }
     .sheet-scroll[data-actual-size] canvas { aspect-ratio: var(--sheet-ratio, .75); }
-    .preview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .preview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+    .preview-actions[hidden] { display: none; }
     .preview-actions button { padding: 4px 8px; font-size: .82rem; }
     .preview-actions button[aria-pressed=true] { border-color: var(--accent); background: #e4ecdf; }
     #jump-to-settings { display: inline-flex; align-items: center; gap: 6px; }
@@ -96,7 +99,7 @@
     #review-tools .priority-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 16px 0 8px; }
     #review-tools .priority-buttons[hidden] { display: none; }
     #review-tools .photo-navigation { margin-top: 16px; }
-    #review-filename { margin-top: 16px; overflow-wrap: anywhere; }
+    #review-filename { overflow-wrap: anywhere; }
     #review-priority { margin-top: 7px; }
     .folder-tools { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px; }
     .folder-details { padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; }
@@ -193,9 +196,12 @@
     </header>
     <div class="workspace">
       <figure class="preview">
-        <figcaption id="print-caption">
-          <strong>Print preview</strong>
-          <div class="preview-actions">
+        <figcaption>
+          <div class="preview-mode" role="group" aria-label="Preview mode">
+            <button type="button" id="close-review" aria-pressed="true">Print preview</button>
+            <button type="button" id="open-review" aria-pressed="false">Review priorities</button>
+          </div>
+          <div id="print-caption" class="preview-actions">
             <button type="button" id="jump-to-settings" popovertarget="print-size-panel" aria-label="Print settings" title="Change print size">
               <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
                 <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8M7 3v6m6 0v6m-4 0v6"/>
@@ -205,10 +211,7 @@
             <button type="button" id="actual-size" aria-pressed="false">Actual size</button>
             <button type="button" id="print-calibrate" popovertarget="print-calibration" aria-label="Calibrate screen scale" hidden>Calibrate</button>
           </div>
-        </figcaption>
-        <figcaption id="review-caption" hidden>
-          <strong>Photo review</strong>
-          <div class="preview-actions">
+          <div id="review-caption" class="preview-actions" hidden>
             <span id="review-size-label" hidden></span>
             <span id="review-position"></span>
             <button type="button" id="review-actual-size" aria-pressed="false">Actual size</button>
@@ -292,7 +295,6 @@
           <p class="hint" id="group-info" aria-live="polite" hidden></p>
           <div id="packing-tools" hidden>
             <div class="packing-actions">
-              <button type="button" id="open-review">Review priorities</button>
               <button type="button" id="optimize" title="Pack by priority and print size">Pack prints</button>
             </div>
             <div class="packing-preferences">
@@ -371,15 +373,11 @@
           <p id="status" role="status"></p>
         </div>
       </section>
-      <section class="controls" id="review-tools" aria-labelledby="review-heading" hidden>
-        <div class="setting">
-          <h2 id="review-heading">Review priorities</h2>
-          <button type="button" id="close-review">Back to print layout</button>
-        </div>
-        <p id="review-filename" aria-live="polite"></p>
+      <section class="controls" id="review-tools" aria-labelledby="review-filename" hidden>
+        <h2 id="review-filename" aria-live="polite"></h2>
         <p class="hint" id="review-priority"></p>
-        <div class="priority-buttons" id="review-priority-buttons" role="group" aria-label="Assign priority and advance"></div>
-        <p class="hint" id="review-instructions">Press 1–4 or click a size to assign and advance. Drag to a size to stay on this photo.</p>
+        <div class="priority-buttons" id="review-priority-buttons" role="group" aria-label="Print priority"></div>
+        <p class="hint" id="review-instructions">Press 1–4 to assign and advance. Click or drag to assign and stay on this photo.</p>
         <div class="photo-navigation">
           <button type="button" id="review-previous">Previous</button>
           <button type="button" id="review-next">Next</button>
@@ -1014,7 +1012,6 @@
       const instructions = document.getElementById('review-instructions');
       instructions.hidden = !batch;
       setPriorityButtons(largePriorityButtons, photo, busy || !image || !batch);
-      closeReview.disabled = busy;
       reviewPrevious.disabled = busy || !neighboringPhoto(-1, items);
       reviewNext.disabled = busy || !neighboringPhoto(1, items);
       reviewImage.hidden = !image;
@@ -1023,8 +1020,8 @@
       reviewEmpty.textContent = busy ? 'Loading photo…' : 'Could not open this photo.';
       const showPrint = reviewAtSize && Boolean(image);
       instructions.textContent = showPrint
-        ? 'Press 1–4 or click a size to assign and advance.'
-        : 'Press 1–4 or click a size to assign and advance. Drag to a size to stay on this photo.';
+        ? 'Press 1–4 to assign and advance. Click a size to stay on this photo.'
+        : 'Press 1–4 to assign and advance. Click or drag to assign and stay on this photo.';
       photoStage.hidden = showPrint;
       reviewPrint.hidden = !showPrint;
       reviewResizeBar.hidden = !batch;
@@ -1096,7 +1093,8 @@
       packingTools.hidden = !batch;
       optimizeButton.disabled = busy || !batch?.groups.some((group) => group.some(Boolean));
       photoNav.hidden = !batch;
-      openReview.disabled = optimizeButton.disabled;
+      openReview.disabled = busy || (!previewImages.some(Boolean) && !batch?.groups.some((group) => group.some(Boolean)));
+      closeReview.disabled = busy;
       separateShapes.disabled = busy;
       keepPhotoOrder.disabled = busy;
       previousPhoto.disabled = nextPhoto.disabled = optimizeButton.disabled;
@@ -1698,6 +1696,8 @@
     function showReviewMode(enabled) {
       clearReviewDrag();
       reviewing = enabled;
+      openReview.setAttribute('aria-pressed', enabled);
+      closeReview.setAttribute('aria-pressed', !enabled);
       for (const element of printOnly) element.hidden = enabled;
       for (const element of reviewOnly) element.hidden = !enabled;
       photoStage.hidden = !enabled;
@@ -1713,26 +1713,26 @@
       if (!first) return;
       showReviewMode(true);
       await selectLargePhoto(first);
-      closeReview.focus();
+      openReview.focus({ preventScroll: true });
     }
 
     async function exitReview() {
-      if (importing || exporting) return;
+      if (!reviewing || importing || exporting) return;
       showReviewMode(false);
       shownReviewImage = null;
       reviewImage.width = 1;
       reviewImage.height = 1;
       await showGroup(groupIndex, selectedPhoto);
-      const focus = batch ? openReview : slotControls[selectedPhoto]?.slot;
-      focus?.focus({ preventScroll: true });
+      closeReview.focus({ preventScroll: true });
     }
 
-    async function assignPriority(units) {
+    async function assignPriority(units, advance = false) {
       const photo = photos[selectedPhoto];
       if (!batch || !photo || importing || exporting) return;
       photo.units = units;
-      if (!await stepPhoto(1)) {
-        refresh();
+      if (advance && await stepPhoto(1)) return;
+      refresh();
+      if (advance) {
         const message = 'Priority set. Pack the groups when you are ready.';
         (reviewing ? reviewNote : status).textContent = message;
       }
@@ -2108,7 +2108,7 @@
     setButtonIcon(reviewButton, 'next', 'Next mismatched photo');
     canvas.closest('.preview').addEventListener('click', (event) => {
       if (reviewing || importing || exporting || selectedPhoto === null
-        || event.target.closest('.sheet, .preview-actions, .preview-popover')) return;
+        || event.target.closest('.sheet, .preview-mode, .preview-actions, .preview-popover')) return;
       selectedPhoto = null;
       refresh();
     });
@@ -2213,7 +2213,7 @@
         }
       } else if (batch && /^[1-4]$/.test(event.key) && previewImages[selectedPhoto]) {
         event.preventDefault();
-        void assignPriority(priorityTiers[Number(event.key) - 1].units);
+        void assignPriority(priorityTiers[Number(event.key) - 1].units, true);
       }
     });
     replacePhoto.addEventListener('click', () => choosePhotos(selectedPhoto));
